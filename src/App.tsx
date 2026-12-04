@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import type { CalculatorState, ProjectType, ValueLevers } from './types'
-import { calculatePrice } from './utils/calculator'
-import { saveQuote, getHistory, clearHistory } from './utils/storage'
+import { RECOMMENDED_RISK_BUFFER, VALUE_SHARE_DEFAULT } from './pricing'
+import { priceFromState } from './utils/quote'
+import { formatCurrency } from './utils/format'
+import { saveQuote, getHistory, clearHistory, isLatestQuote } from './utils/storage'
 import type { SavedQuote } from './utils/storage'
 import { TopNav } from './components/TopNav'
 import { ProgressBar } from './components/ProgressBar'
@@ -14,23 +16,34 @@ import { PriceSummary } from './components/PriceSummary'
 const INITIAL_STATE: CalculatorState = {
   projectType: null,
   estimatedHours: 0,
-  riskBuffer: 20,
+  riskBuffer: RECOMMENDED_RISK_BUFFER,
   valueLevers: {
     businessImpact: 3,
     urgency: 2,
     exclusivity: 3,
     strategicValue: 3,
   },
+  clientValue: null,
+  valueShare: VALUE_SHARE_DEFAULT,
 }
 
 export default function App() {
   const [state, setState] = useState<CalculatorState>(INITIAL_STATE)
-  const [currentStep, setCurrentStep] = useState(0)
+  const [currentStep, setCurrentStepRaw] = useState(0)
   const [history, setHistory] = useState<SavedQuote[]>(getHistory)
   const [showHistory, setShowHistory] = useState(false)
+  const autoAdvanceTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
-  const result = calculatePrice(state)
+  const result = priceFromState(state)
   const completedSteps = Array.from({ length: currentStep }, (_, i) => i)
+
+  useEffect(() => () => clearTimeout(autoAdvanceTimer.current), [])
+
+  // Cualquier navegación manual cancela el avance automático pendiente.
+  const setCurrentStep = (next: number | ((s: number) => number)) => {
+    clearTimeout(autoAdvanceTimer.current)
+    setCurrentStepRaw(next)
+  }
 
   const canAdvance = () => {
     if (currentStep === 0) return state.projectType !== null
@@ -39,10 +52,7 @@ export default function App() {
   }
 
   const handleSave = () => {
-    if (result) {
-      saveQuote(state, result.suggestedPrice)
-      setHistory(getHistory())
-    }
+    if (result) setHistory(saveQuote(state, result.suggestedPrice))
   }
 
   const handleLoadQuote = (quote: SavedQuote) => {
@@ -101,7 +111,7 @@ export default function App() {
                       <div className="text-xs text-[#444]">{quote.date}</div>
                     </div>
                     <div className="text-sm font-semibold text-white">
-                      {new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(quote.suggestedPrice)}
+                      {formatCurrency(quote.suggestedPrice)}
                     </div>
                   </button>
                 ))}
@@ -124,7 +134,8 @@ export default function App() {
                   selected={state.projectType}
                   onSelect={(type: ProjectType) => {
                     setState((s) => ({ ...s, projectType: type }))
-                    setTimeout(() => setCurrentStep(1), 300)
+                    clearTimeout(autoAdvanceTimer.current)
+                    autoAdvanceTimer.current = setTimeout(() => setCurrentStepRaw(1), 300)
                   }}
                 />
               )}
@@ -140,12 +151,23 @@ export default function App() {
                 <ValueLeversComponent
                   levers={state.valueLevers}
                   onChange={(levers: ValueLevers) => setState((s) => ({ ...s, valueLevers: levers }))}
+                  clientValue={state.clientValue}
+                  valueShare={state.valueShare}
+                  valuePrice={result?.valuePrice ?? null}
+                  onClientValueChange={(clientValue) => setState((s) => ({ ...s, clientValue }))}
+                  onValueShareChange={(valueShare) => setState((s) => ({ ...s, valueShare }))}
                   previewPrice={result?.suggestedPrice}
                   valueMultiplier={result?.valueMultiplier}
                 />
               )}
-              {currentStep === 3 && result && (
-                <PriceSummary result={result} state={state} onSave={handleSave} />
+              {currentStep === 3 && result && state.projectType && (
+                <PriceSummary
+                  result={result}
+                  state={state}
+                  projectName={state.projectType.name}
+                  isSaved={isLatestQuote(history, state)}
+                  onSave={handleSave}
+                />
               )}
             </div>
           </div>

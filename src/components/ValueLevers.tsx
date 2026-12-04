@@ -1,47 +1,35 @@
-import type { ValueLevers as ValueLeversType } from '../types'
-import { formatCurrency } from '../utils/calculator'
+import type { LeverLevel, ValueLevers as ValueLeversType } from '../types'
+import { LEVER_MAX, LEVER_MIN } from '../pricing'
+import { LEVEL_LABEL, LEVERS } from '../data/levers'
+import { formatCurrency } from '../utils/format'
+import { ClientValueInput } from './ClientValueInput'
 
 interface Props {
   levers: ValueLeversType
   onChange: (levers: ValueLeversType) => void
+  clientValue: number | null
+  valueShare: number
+  valuePrice: number | null
+  onClientValueChange: (value: number | null) => void
+  onValueShareChange: (share: number) => void
   previewPrice?: number
   valueMultiplier?: number
 }
 
-const LEVERS = [
-  {
-    key: 'businessImpact' as const,
-    label: 'Impacto al negocio',
-    description: '¿Cuánto dinero genera o ahorra este proyecto?',
-    low: 'Bajo', mid: 'Moderado', high: 'Alto',
-  },
-  {
-    key: 'strategicValue' as const,
-    label: 'Valor estratégico',
-    description: '¿Es crítico para el negocio o solo sería bueno tenerlo?',
-    low: 'Nice-to-have', mid: 'Importante', high: 'Crítico',
-  },
-  {
-    key: 'urgency' as const,
-    label: 'Urgencia',
-    description: '¿Qué tan pronto necesita el cliente el resultado?',
-    low: 'Sin prisa', mid: 'Moderado', high: 'Urgente',
-  },
-  {
-    key: 'exclusivity' as const,
-    label: 'Exclusividad',
-    description: '¿Puede cualquiera hacer esto o eres tú el indicado?',
-    low: 'Cualquiera', mid: 'Especializado', high: 'Solo tú',
-  },
-]
-
-const LEVEL_LABEL: Record<number, string> = {
-  1: 'Muy bajo', 2: 'Bajo', 3: 'Equilibrado', 4: 'Alto', 5: 'Máximo',
-}
-
-export function ValueLevers({ levers, onChange, previewPrice, valueMultiplier }: Props) {
+export function ValueLevers({
+  levers,
+  onChange,
+  clientValue,
+  valueShare,
+  valuePrice,
+  onClientValueChange,
+  onValueShareChange,
+  previewPrice,
+  valueMultiplier,
+}: Props) {
   const handleChange = (key: keyof ValueLeversType, value: number) => {
-    onChange({ ...levers, [key]: value })
+    // El input range (min 1, max 5, step 1) solo produce niveles válidos.
+    onChange({ ...levers, [key]: value as LeverLevel })
   }
 
   return (
@@ -54,7 +42,7 @@ export function ValueLevers({ levers, onChange, previewPrice, valueMultiplier }:
       <div className="space-y-7">
         {LEVERS.map(({ key, label, description, low, mid, high }) => {
           const val = levers[key]
-          const fillPct = ((val - 1) / 4) * 100
+          const fillPct = ((val - LEVER_MIN) / (LEVER_MAX - LEVER_MIN)) * 100
 
           return (
             <div key={key}>
@@ -73,11 +61,11 @@ export function ValueLevers({ levers, onChange, previewPrice, valueMultiplier }:
 
               <input
                 type="range"
-                min={1}
-                max={5}
+                min={LEVER_MIN}
+                max={LEVER_MAX}
                 step={1}
                 value={val}
-                onChange={(e) => handleChange(key, parseInt(e.target.value))}
+                onChange={(e) => handleChange(key, parseInt(e.target.value, 10))}
                 style={{
                   background: `linear-gradient(to right, rgba(255,255,255,0.8) ${fillPct}%, rgba(255,255,255,0.1) ${fillPct}%)`,
                   transition: 'background 0.15s ease',
@@ -94,6 +82,14 @@ export function ValueLevers({ levers, onChange, previewPrice, valueMultiplier }:
           )
         })}
       </div>
+
+      <ClientValueInput
+        clientValue={clientValue}
+        valueShare={valueShare}
+        valuePrice={valuePrice}
+        onClientValueChange={onClientValueChange}
+        onValueShareChange={onValueShareChange}
+      />
 
       {previewPrice !== undefined && valueMultiplier !== undefined && (
         <div

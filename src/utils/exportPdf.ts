@@ -1,12 +1,13 @@
 import { jsPDF } from 'jspdf'
 import type { CalculatorState, PriceResult } from '../types'
-import { formatCurrency } from './calculator'
+import { formatCurrency, formatHours, formatRate } from './format'
+import { buildBreakdown } from './quote'
 
-export function exportToPdf(state: CalculatorState, result: PriceResult) {
+export function exportToPdf(projectName: string, state: CalculatorState, result: PriceResult) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
-  const { projectType, estimatedHours, riskBuffer, valueLevers } = state
-  const { suggestedPrice, minPrice, maxPrice, basePrice, valueMultiplier, breakdown } = result
-  const totalHours = estimatedHours * (1 + riskBuffer / 100)
+  const { estimatedHours, riskBuffer, valueLevers } = state
+  const { suggestedPrice, minPrice, maxPrice, basePrice, valueMultiplier, totalHours, baseHourlyRate } = result
+  const breakdown = buildBreakdown(result)
   const date = new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })
 
   const INK    = [15, 15, 15]   as const
@@ -39,7 +40,7 @@ export function exportToPdf(state: CalculatorState, result: PriceResult) {
   doc.setFontSize(8)
   doc.setTextColor(...FAINT)
   doc.text('COTIZACIÓN', 20, 35)
-  doc.text(projectType!.name.toUpperCase(), 190, 35, { align: 'right' })
+  doc.text(projectName.toUpperCase(), 190, 35, { align: 'right' })
 
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(36)
@@ -67,10 +68,9 @@ export function exportToPdf(state: CalculatorState, result: PriceResult) {
     doc.setTextColor(...SUB)
     doc.text(item.label, 20, y)
 
-    const amt = `${item.isMultiplier && item.amount > 0 ? '+' : ''}${formatCurrency(item.amount)}`
     doc.setFont('helvetica', 'bold')
     doc.setTextColor(...INK)
-    doc.text(amt, 190, y, { align: 'right' })
+    doc.text(item.amount, 190, y, { align: 'right' })
     y += 10
   })
 
@@ -95,8 +95,8 @@ export function exportToPdf(state: CalculatorState, result: PriceResult) {
   const hoursRows: [string, string][] = [
     ['Horas estimadas',    `${estimatedHours}h`],
     ['Buffer de riesgo',   `+${riskBuffer}%`],
-    ['Total con buffer',   `${totalHours.toFixed(1)}h`],
-    ['Tarifa base',        `$${projectType!.baseHourlyRate}/h`],
+    ['Total con buffer',   formatHours(totalHours)],
+    ['Tarifa base',        formatRate(baseHourlyRate)],
     ['Coste base (tiempo)', formatCurrency(basePrice)],
   ]
 
@@ -152,5 +152,5 @@ export function exportToPdf(state: CalculatorState, result: PriceResult) {
   doc.text('ValuePricer · FeeCraft', 20, 284)
   doc.text('Precio basado en valor, no en horas', 190, 284, { align: 'right' })
 
-  doc.save(`cotizacion-${projectType!.name.toLowerCase().replace(/\s+/g, '-')}.pdf`)
+  doc.save(`cotizacion-${projectName.toLowerCase().replace(/\s+/g, '-')}.pdf`)
 }

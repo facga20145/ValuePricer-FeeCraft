@@ -1,3 +1,14 @@
+import type { ValueLevers } from '../pricing'
+
+export type {
+  LeverKey,
+  LeverLevel,
+  PriceFactor,
+  PriceResult,
+  PriceWarning,
+  ValueLevers,
+} from '../pricing'
+
 export interface ProjectType {
   id: string
   name: string
@@ -5,31 +16,13 @@ export interface ProjectType {
   baseHourlyRate: number
 }
 
-export interface ValueLevers {
-  businessImpact: number
-  urgency: number
-  exclusivity: number
-  strategicValue: number
-}
-
 export interface CalculatorState {
   projectType: ProjectType | null
   estimatedHours: number
   riskBuffer: number
   valueLevers: ValueLevers
-}
-
-export interface PriceResult {
-  basePrice: number
-  valueMultiplier: number
-  suggestedPrice: number
-  minPrice: number
-  maxPrice: number
-  breakdown: PriceBreakdownItem[]
-}
-
-export interface PriceBreakdownItem {
-  label: string
-  amount: number
-  isMultiplier?: boolean
+  /** Valor anual estimado para el cliente (USD). null = no se usa precio por valor. */
+  clientValue: number | null
+  /** % del valor para el cliente que se cobra. */
+  valueShare: number
 }
