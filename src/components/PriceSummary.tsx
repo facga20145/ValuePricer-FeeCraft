@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { FileText, Copy, Check, Bookmark } from 'lucide-react'
+import { FileText, Copy, Check, Bookmark, AlertTriangle } from 'lucide-react'
 import type { PriceResult, CalculatorState } from '../types'
 import { formatCurrency, formatHours } from '../utils/format'
-import { buildBreakdown, buildProposalText, negotiationStats } from '../utils/quote'
+import {
+  buildBreakdown,
+  buildProposalText,
+  describeWarning,
+  explainFactors,
+  negotiationStats,
+  valuePricingNote,
+} from '../utils/quote'
 
 interface Props {
   result: PriceResult
@@ -15,9 +22,11 @@ interface Props {
 type CopyStatus = 'idle' | 'copied' | 'error'
 
 export function PriceSummary({ result, state, projectName, isSaved, onSave }: Props) {
-  const { suggestedPrice, minPrice, maxPrice, valueMultiplier, totalHours } = result
+  const { suggestedPrice, minPrice, maxPrice, valueMultiplier, totalHours, profitabilityFloor, warnings } = result
   const breakdown = buildBreakdown(result)
-  const { positionPercent: rangePercent, marginProtected } = negotiationStats(result)
+  const factors = explainFactors(result)
+  const note = valuePricingNote(result)
+  const { positionPercent: rangePercent, floorPositionPercent, marginProtected } = negotiationStats(result)
   const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle')
   const [exporting, setExporting] = useState(false)
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -56,6 +65,21 @@ export function PriceSummary({ result, state, projectName, isSaved, onSave }: Pr
           {formatCurrency(suggestedPrice)}
         </div>
         <div className="text-[#555] text-sm font-light mt-2">{projectName}</div>
+
+        {warnings.length > 0 && (
+          <div role="alert" className="mt-6 space-y-2">
+            {warnings.map((warning) => (
+              <div
+                key={warning.kind}
+                className="flex gap-2.5 items-start rounded-lg px-3.5 py-3 text-sm text-amber-200"
+                style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.3)' }}
+              >
+                <AlertTriangle size={15} className="shrink-0 mt-0.5 text-amber-400" />
+                <span className="font-light leading-relaxed">{describeWarning(warning)}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8 sm:gap-10 mb-8">
@@ -66,6 +90,13 @@ export function PriceSummary({ result, state, projectName, isSaved, onSave }: Pr
             <span>{formatCurrency(maxPrice)}</span>
           </div>
           <div className="relative h-1 rounded-full" style={{ background: 'rgba(255,255,255,0.08)' }}>
+            {floorPositionPercent !== null && (
+              <div
+                className="absolute inset-y-0 left-0 rounded-l-full"
+                style={{ width: `${floorPositionPercent}%`, background: 'rgba(245,158,11,0.45)' }}
+                title={`Por debajo de ${formatCurrency(profitabilityFloor)} pierdes rentabilidad`}
+              />
+            )}
             <div
               className="absolute inset-y-0 left-0 rounded-full"
               style={{
@@ -90,6 +121,7 @@ export function PriceSummary({ result, state, projectName, isSaved, onSave }: Pr
           <div className="mt-7 space-y-3">
             {[
               { label: 'Margen protegido', value: `${marginProtected}%` },
+              { label: 'Piso de rentabilidad', value: formatCurrency(profitabilityFloor) },
               { label: 'Horas totales',    value: formatHours(totalHours) },
               { label: 'Multiplicador',    value: `×${valueMultiplier}` },
             ].map(({ label, value }) => (
@@ -118,6 +150,31 @@ export function PriceSummary({ result, state, projectName, isSaved, onSave }: Pr
             </div>
           </div>
         </div>
+      </div>
+
+      <div className="mb-8 pt-8" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+        <div className="text-[10px] text-[#666] uppercase tracking-widest mb-5 font-medium">Por qué este precio</div>
+        <ul className="space-y-2.5">
+          {factors.map((factor) => (
+            <li key={factor.label} className="flex justify-between items-baseline gap-4">
+              <span className="text-sm text-[#888] font-light">{factor.label}</span>
+              <span className="flex items-baseline gap-3 shrink-0 tabular-nums">
+                <span
+                  className={`text-sm font-semibold ${
+                    factor.direction === 'up' ? 'text-emerald-400' : factor.direction === 'down' ? 'text-rose-400' : 'text-[#777]'
+                  }`}
+                >
+                  {factor.percent}
+                </span>
+                <span className="text-xs text-[#666] w-20 text-right">{factor.amount}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        {note && <p className="text-xs text-[#777] mt-4 font-light">{note}</p>}
+        <p className="text-[11px] text-[#555] mt-4 font-light leading-relaxed">
+          El buffer se mide sobre tus horas, las palancas sobre el coste base y el precio por valor sobre el precio por esfuerzo.
+        </p>
       </div>
 
       <div className="flex flex-col sm:flex-row gap-2 pt-6" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>

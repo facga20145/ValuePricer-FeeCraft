@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { valueLeversSchema } from '../pricing'
+import { clientValueSchema, VALUE_SHARE_DEFAULT, valueLeversSchema, valueShareSchema } from '../pricing'
 import type { CalculatorState } from '../types'
 
 const STORAGE_KEY = 'feecraft_history'
@@ -20,6 +20,9 @@ const savedQuoteSchema = z.object({
     estimatedHours: z.number(),
     riskBuffer: z.number(),
     valueLevers: valueLeversSchema,
+    // Campos agregados en la v2: las cotizaciones anteriores no los tienen.
+    clientValue: clientValueSchema.default(null),
+    valueShare: valueShareSchema.default(VALUE_SHARE_DEFAULT),
   }),
 })
 
@@ -31,8 +34,17 @@ function newId(): string {
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
+/** JSON con las claves ordenadas, para comparar sin depender del orden. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+      : v,
+  )
+}
+
 function sameState(a: CalculatorState, b: CalculatorState): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
+  return canonicalJson(a) === canonicalJson(b)
 }
 
 /** true si el estado actual ya es la cotización más reciente del historial. */

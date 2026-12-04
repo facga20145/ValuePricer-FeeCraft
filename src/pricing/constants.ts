@@ -39,3 +39,22 @@ export const HOURS_MAX = 2000
 
 /** Rango de negociación: ±15% sobre el precio sugerido. */
 export const NEGOTIATION_RANGE = 0.15
+
+/**
+ * Precio por valor: % del valor anual estimado para el cliente que se cobra.
+ * El rango recomendado es 10–20% (el cliente recupera la inversión 5–10 veces).
+ */
+export const VALUE_SHARE_DEFAULT = 15
+export const VALUE_SHARE_RECOMMENDED_MIN = 10
+export const VALUE_SHARE_RECOMMENDED_MAX = 20
+export const VALUE_SHARE_MIN = 5
+export const VALUE_SHARE_MAX = 30
+
+/**
+ * Cómo se combinan el precio por esfuerzo y el precio por valor.
+ * - 'max': se cobra el mayor de los dos (recomendado).
+ * - 'weighted': promedio ponderado con VALUE_BLEND_WEIGHT para el precio por valor.
+ */
+export type ValueBlendStrategy = 'max' | 'weighted'
+export const VALUE_BLEND_STRATEGY: ValueBlendStrategy = 'max'
+export const VALUE_BLEND_WEIGHT = 0.5

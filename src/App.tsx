@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import type { CalculatorState, ProjectType, ValueLevers } from './types'
-import { RECOMMENDED_RISK_BUFFER } from './pricing'
+import { RECOMMENDED_RISK_BUFFER, VALUE_SHARE_DEFAULT } from './pricing'
 import { priceFromState } from './utils/quote'
 import { formatCurrency } from './utils/format'
 import { saveQuote, getHistory, clearHistory, isLatestQuote } from './utils/storage'
@@ -23,6 +23,8 @@ const INITIAL_STATE: CalculatorState = {
     exclusivity: 3,
     strategicValue: 3,
   },
+  clientValue: null,
+  valueShare: VALUE_SHARE_DEFAULT,
 }
 
 export default function App() {
@@ -149,6 +151,11 @@ export default function App() {
                 <ValueLeversComponent
                   levers={state.valueLevers}
                   onChange={(levers: ValueLevers) => setState((s) => ({ ...s, valueLevers: levers }))}
+                  clientValue={state.clientValue}
+                  valueShare={state.valueShare}
+                  valuePrice={result?.valuePrice ?? null}
+                  onClientValueChange={(clientValue) => setState((s) => ({ ...s, clientValue }))}
+                  onValueShareChange={(valueShare) => setState((s) => ({ ...s, valueShare }))}
                   previewPrice={result?.suggestedPrice}
                   valueMultiplier={result?.valueMultiplier}
                 />

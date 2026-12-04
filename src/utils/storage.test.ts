@@ -24,7 +24,17 @@ const state = (hours = 40): CalculatorState => ({
   estimatedHours: hours,
   riskBuffer: 20,
   valueLevers: { businessImpact: 3, urgency: 2, exclusivity: 3, strategicValue: 3 },
+  clientValue: null,
+  valueShare: 15,
 })
+
+/** Estado tal como lo guardaba la v1 (sin clientValue ni valueShare). */
+const v1State = (hours = 40) => {
+  const s: Partial<CalculatorState> = state(hours)
+  delete s.clientValue
+  delete s.valueShare
+  return s
+}
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', createMemoryStorage())
@@ -66,10 +76,29 @@ describe('historial', () => {
     expect(new Set(getHistory().map((q) => q.id)).size).toBe(5)
   })
 
-  it('lee el formato que ya existe en los navegadores de los usuarios', () => {
-    const legacy = [{ id: '1712345678901', date: '4/12/2026', projectName: 'Landing Page', suggestedPrice: 3007, state: state() }]
-    localStorage.setItem(KEY, JSON.stringify(legacy))
-    expect(getHistory()).toEqual(legacy)
+  it('lee el formato v1 que ya existe en los navegadores, con valores por defecto', () => {
+    const legacy = { id: '1712345678901', date: '4/12/2026', projectName: 'Landing Page', suggestedPrice: 3007 }
+    localStorage.setItem(KEY, JSON.stringify([{ ...legacy, state: v1State() }]))
+    expect(getHistory()).toEqual([{ ...legacy, state: state() }])
+  })
+
+  it('compara estados sin depender del orden de las claves', () => {
+    const history = saveQuote(state(), 3007)
+    const s = state()
+    const reordered: CalculatorState = {
+      valueShare: s.valueShare,
+      clientValue: s.clientValue,
+      valueLevers: { exclusivity: 3, strategicValue: 3, urgency: 2, businessImpact: 3 },
+      riskBuffer: s.riskBuffer,
+      estimatedHours: s.estimatedHours,
+      projectType: s.projectType,
+    }
+    expect(isLatestQuote(history, reordered)).toBe(true)
+  })
+
+  it('guarda el valor para el cliente', () => {
+    saveQuote({ ...state(), clientValue: 50000, valueShare: 20 }, 10000)
+    expect(getHistory()[0].state).toMatchObject({ clientValue: 50000, valueShare: 20 })
   })
 
   it('devuelve [] con JSON corrupto o que no es un array', () => {
@@ -81,8 +110,9 @@ describe('historial', () => {
 
   it('descarta solo las entradas inválidas', () => {
     const valid = { id: '1', date: 'x', projectName: 'Landing Page', suggestedPrice: 1, state: state() }
+    const badValue = { ...valid, id: '3', state: { ...state(), clientValue: -5 } }
     const invalid = { ...valid, id: '2', state: { ...state(), valueLevers: { businessImpact: 9 } } }
-    localStorage.setItem(KEY, JSON.stringify([valid, invalid, null, 'texto']))
+    localStorage.setItem(KEY, JSON.stringify([valid, invalid, badValue, null, 'texto']))
     expect(getHistory().map((q) => q.id)).toEqual(['1'])
   })
 

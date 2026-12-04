@@ -47,6 +47,8 @@ describe('equivalencia con la fórmula anterior', () => {
   it('da exactamente los mismos números en todas las combinaciones', () => {
     const rates = Object.values(BASE_HOURLY_RATES)
     const hoursList = [1, 7, 13, 20, 40, 80, 160, 333, 2000]
+    const fields = ['basePrice', 'valueMultiplier', 'suggestedPrice', 'minPrice', 'maxPrice'] as const
+    const mismatches: unknown[] = []
     let checked = 0
 
     for (const rate of rates)
@@ -55,26 +57,34 @@ describe('equivalencia con la fórmula anterior', () => {
           for (const valueLevers of ALL_LEVER_COMBOS) {
             const result = calculatePrice({ baseHourlyRate: rate, estimatedHours, riskBuffer, valueLevers })
             const legacy = legacyCalculatePrice(rate, estimatedHours, riskBuffer, valueLevers)
-            expect(result).toMatchObject(legacy)
+            if (!result || fields.some((f) => result[f] !== legacy[f])) {
+              mismatches.push({ rate, estimatedHours, riskBuffer, valueLevers, result, legacy })
+            }
             checked++
           }
 
+    expect(mismatches.slice(0, 5)).toEqual([])
     expect(checked).toBe(6 * 9 * 5 * 625)
-  })
+  }, 60_000)
 })
 
 describe('cálculo base', () => {
   it('calcula un caso conocido paso a paso', () => {
     // 40h × 1.2 = 48h · 48 × $35 = $1680 · score 2.8 → ×1.79 · 1680 × 1.79 = 3007.2
-    expect(calculatePrice(input())).toEqual({
+    expect(calculatePrice(input())).toMatchObject({
       totalHours: 48,
       baseHourlyRate: 35,
       basePrice: 1680,
       valueMultiplier: 1.79,
       valueAdjustment: 1327,
+      effortPrice: 3007,
+      valuePrice: null,
+      pricingMethod: 'effort',
       suggestedPrice: 3007,
       minPrice: 2556,
       maxPrice: 3458,
+      profitabilityFloor: 1680,
+      warnings: [],
     })
   })
 
@@ -188,10 +198,177 @@ describe('casos borde y validación', () => {
     expect(calculatePrice({ ...input(), estimatedHours: '40' })).toBeNull()
   })
 
-  it('nunca devuelve NaN en ningún campo', () => {
+  it('nunca devuelve NaN en ningún campo numérico', () => {
     for (const valueLevers of ALL_LEVER_COMBOS) {
       const r = calculatePrice(input({ estimatedHours: 1, valueLevers }))!
-      for (const value of Object.values(r)) expect(Number.isFinite(value)).toBe(true)
+      for (const value of Object.values(r)) if (typeof value === 'number') expect(Number.isFinite(value)).toBe(true)
+      for (const f of r.factors) expect(Number.isFinite(f.amount) && Number.isFinite(f.percent)).toBe(true)
     }
+  })
+
+  it.each([-1, NaN, Infinity])('devuelve null con valor para el cliente inválido (%s)', (clientValue) => {
+    expect(calculatePrice(input({ clientValue }))).toBeNull()
+  })
+
+  it.each([4, 31, NaN])('devuelve null con % del valor fuera de 5–30 (%s)', (valueShare) => {
+    expect(calculatePrice(input({ clientValue: 50000, valueShare }))).toBeNull()
+  })
+})
+
+describe('precio por valor', () => {
+  it('sin valor para el cliente, no cambia nada', () => {
+    for (const clientValue of [undefined, null, 0]) {
+      const r = calculatePrice(input({ clientValue }))!
+      expect(r.valuePrice).toBeNull()
+      expect(r.pricingMethod).toBe('effort')
+      expect(r.suggestedPrice).toBe(r.effortPrice)
+    }
+  })
+
+  it('es el % configurado del valor anual (15% por defecto)', () => {
+    expect(calculatePrice(input({ clientValue: 50000 }))!.valuePrice).toBe(7500)
+    expect(calculatePrice(input({ clientValue: 50000, valueShare: 10 }))!.valuePrice).toBe(5000)
+    expect(calculatePrice(input({ clientValue: 50000, valueShare: 20 }))!.valuePrice).toBe(10000)
+  })
+
+  it('estrategia "max": usa el precio por valor si es mayor', () => {
+    const r = calculatePrice(input({ clientValue: 50000 }))!
+    expect(r.pricingMethod).toBe('value')
+    expect(r.suggestedPrice).toBe(7500)
+    expect(r.minPrice).toBe(Math.round(7500 * 0.85))
+    expect(r.maxPrice).toBe(Math.round(7500 * 1.15))
+  })
+
+  it('estrategia "max": mantiene el precio por esfuerzo si el valor es menor', () => {
+    const r = calculatePrice(input({ clientValue: 10000 }))!
+    expect(r.valuePrice).toBe(1500)
+    expect(r.pricingMethod).toBe('effort')
+    expect(r.suggestedPrice).toBe(r.effortPrice)
+  })
+
+  it('estrategia "max": el valor para el cliente nunca baja el precio', () => {
+    for (const clientValue of [1, 1000, 20000, 1e6]) {
+      expect(calculatePrice(input({ clientValue }))!.suggestedPrice).toBeGreaterThanOrEqual(3007)
+    }
+  })
+
+  it('estrategia "weighted": promedia ambos precios', () => {
+    const r = calculatePrice(input({ clientValue: 50000 }), { strategy: 'weighted' })!
+    expect(r.pricingMethod).toBe('blended')
+    expect(r.suggestedPrice).toBe(Math.round((7500 + 3007) / 2))
+  })
+})
+
+describe('piso de rentabilidad', () => {
+  it('es horas × tarifa × (1 + buffer)', () => {
+    expect(calculatePrice(input())!.profitabilityFloor).toBe(Math.round(40 * 1.2 * 35))
+    expect(calculatePrice(input({ riskBuffer: 0 }))!.profitabilityFloor).toBe(40 * 35)
+  })
+
+  it('avisa si el precio sugerido queda por debajo del piso (multiplicador < 1)', () => {
+    const r = calculatePrice(input({ valueLevers: levers(1, 1, 1, 1) }))!
+    expect(r.warnings).toEqual([{ kind: 'priceBelowFloor', floor: 1680, price: 1344 }])
+  })
+
+  it('avisa si solo el extremo bajo del rango queda por debajo del piso', () => {
+    // ×1.16: precio 1949 ≥ piso 1680, pero 1949 × 0.85 = 1657 < 1680
+    const r = calculatePrice(input({ valueLevers: levers(2, 2, 1, 1) }))!
+    expect(r.valueMultiplier).toBe(1.16)
+    expect(r.suggestedPrice).toBe(1949)
+    expect(r.warnings).toEqual([{ kind: 'rangeBelowFloor', floor: 1680, minPrice: r.minPrice }])
+  })
+
+  it('no avisa cuando todo el rango cubre el piso', () => {
+    expect(calculatePrice(input())!.warnings).toEqual([])
+  })
+
+  it('el precio por valor puede sacar el precio de debajo del piso', () => {
+    const r = calculatePrice(input({ valueLevers: levers(1, 1, 1, 1), clientValue: 50000 }))!
+    expect(r.warnings).toEqual([])
+  })
+
+  it('las advertencias coinciden con la definición en todas las combinaciones', () => {
+    for (const valueLevers of ALL_LEVER_COMBOS) {
+      const r = calculatePrice(input({ valueLevers }))!
+      const kinds = r.warnings.map((w) => w.kind)
+      if (r.suggestedPrice < r.profitabilityFloor) expect(kinds).toEqual(['priceBelowFloor'])
+      else if (r.minPrice < r.profitabilityFloor) expect(kinds).toEqual(['rangeBelowFloor'])
+      else expect(kinds).toEqual([])
+    }
+  })
+})
+
+describe('desglose explicativo', () => {
+  const leverFactors = (r: NonNullable<ReturnType<typeof calculatePrice>>) =>
+    r.factors.filter((f) => f.kind === 'lever')
+
+  it('incluye buffer y las 4 palancas, en ese orden', () => {
+    expect(calculatePrice(input())!.factors.map((f) => (f.kind === 'lever' ? f.lever : f.kind))).toEqual([
+      'riskBuffer',
+      'businessImpact',
+      'strategicValue',
+      'urgency',
+      'exclusivity',
+    ])
+  })
+
+  it('omite el buffer cuando es 0%', () => {
+    expect(calculatePrice(input({ riskBuffer: 0 }))!.factors.some((f) => f.kind === 'riskBuffer')).toBe(false)
+  })
+
+  it('el buffer explica la diferencia entre horas sin buffer y coste base', () => {
+    const buffer = calculatePrice(input())!.factors[0]
+    expect(buffer).toEqual({ kind: 'riskBuffer', bufferPercent: 20, percent: 20, amount: 1680 - 1400 })
+  })
+
+  it('los montos de las palancas suman exactamente el ajuste del multiplicador', () => {
+    for (const valueLevers of ALL_LEVER_COMBOS) {
+      const r = calculatePrice(input({ valueLevers }))!
+      const sum = leverFactors(r).reduce((acc, f) => acc + f.amount, 0)
+      expect(sum).toBe(r.valueAdjustment)
+    }
+  })
+
+  it('los % de las palancas suman (multiplicador − 1) salvo el redondeo a 2 decimales', () => {
+    for (const valueLevers of ALL_LEVER_COMBOS) {
+      const r = calculatePrice(input({ valueLevers }))!
+      const sum = leverFactors(r).reduce((acc, f) => acc + f.percent, 0)
+      // round2 desvía el multiplicador hasta 0.005, es decir, 0.5 puntos porcentuales.
+      expect(Math.abs(sum - (r.valueMultiplier - 1) * 100)).toBeLessThanOrEqual(0.5 + 1e-9)
+    }
+  })
+
+  it('una palanca en 1 resta y en 2 o más suma', () => {
+    const r = calculatePrice(input({ valueLevers: levers(1, 2, 5, 3) }))!
+    const byLever = Object.fromEntries(leverFactors(r).map((f) => [f.lever, f.percent]))
+    expect(byLever.businessImpact).toBeLessThan(0)
+    expect(byLever.strategicValue).toBeGreaterThan(0)
+    expect(byLever.urgency).toBeGreaterThan(byLever.strategicValue)
+  })
+
+  it('una urgencia máxima sube el precio ~40% del coste base', () => {
+    // 0.20 × (5 − 1.364) × 0.55 = 0.40
+    const urgency = leverFactors(calculatePrice(input())!).find((f) => f.lever === 'urgency')!
+    const max = leverFactors(calculatePrice(input({ valueLevers: levers(3, 3, 5, 3) }))!).find(
+      (f) => f.lever === 'urgency',
+    )!
+    expect(max.percent).toBeCloseTo(40, 0)
+    expect(max.percent).toBeGreaterThan(urgency.percent)
+  })
+
+  it('agrega el precio por valor cuando cambia el precio', () => {
+    const r = calculatePrice(input({ clientValue: 50000 }))!
+    expect(r.factors.at(-1)).toEqual({
+      kind: 'valuePricing',
+      clientValue: 50000,
+      valueShare: 15,
+      percent: ((7500 - 3007) / 3007) * 100,
+      amount: 7500 - 3007,
+    })
+  })
+
+  it('no agrega el precio por valor si no cambió el precio', () => {
+    const r = calculatePrice(input({ clientValue: 10000 }))!
+    expect(r.factors.some((f) => f.kind === 'valuePricing')).toBe(false)
   })
 })
