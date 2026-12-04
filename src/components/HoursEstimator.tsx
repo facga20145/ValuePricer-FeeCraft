@@ -1,4 +1,12 @@
 import { useState } from 'react'
+import {
+  computeTotalHours,
+  HOURS_MAX,
+  HOURS_MIN,
+  RECOMMENDED_RISK_BUFFER,
+  RISK_BUFFER_OPTIONS,
+} from '../pricing'
+import { formatHours } from '../utils/format'
 
 interface Props {
   hours: number
@@ -7,24 +15,22 @@ interface Props {
   onBufferChange: (buffer: number) => void
 }
 
-const BUFFER_OPTIONS = [
-  { value: 0,  label: '+0%'  },
-  { value: 10, label: '+10%' },
-  { value: 20, label: '+20%', recommended: true },
-  { value: 30, label: '+30%' },
-  { value: 50, label: '+50%' },
-]
+const BUFFER_OPTIONS = RISK_BUFFER_OPTIONS.map((value) => ({
+  value,
+  label: `+${value}%`,
+  recommended: value === RECOMMENDED_RISK_BUFFER,
+}))
 
 const PRESETS = [20, 40, 80, 160]
 
 export function HoursEstimator({ hours, riskBuffer, onHoursChange, onBufferChange }: Props) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
-  const totalHours = hours * (1 + riskBuffer / 100)
-  const clamp = (v: number) => Math.min(2000, Math.max(1, v))
+  const totalHours = computeTotalHours(hours, riskBuffer)
+  const clamp = (v: number) => Math.min(HOURS_MAX, Math.max(HOURS_MIN, v))
 
   const commitDraft = () => {
-    const parsed = parseInt(draft)
+    const parsed = parseInt(draft, 10)
     if (!isNaN(parsed) && parsed > 0) onHoursChange(clamp(parsed))
     setEditing(false)
   }
@@ -96,7 +102,7 @@ export function HoursEstimator({ hours, riskBuffer, onHoursChange, onBufferChang
 
         {hours > 0 && riskBuffer > 0 && (
           <p className="text-xs text-[#666] mt-3 font-light">
-            Total con buffer: <span className="text-[#bbb]">{totalHours.toFixed(1)}h</span>
+            Total con buffer: <span className="text-[#bbb]">{formatHours(totalHours)}</span>
           </p>
         )}
       </div>

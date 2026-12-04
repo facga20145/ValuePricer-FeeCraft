@@ -1,5 +1,6 @@
-import type { ValueLevers as ValueLeversType } from '../types'
-import { formatCurrency } from '../utils/calculator'
+import type { LeverLevel, ValueLevers as ValueLeversType } from '../types'
+import { LEVER_MAX, LEVER_MIN } from '../pricing'
+import { formatCurrency } from '../utils/format'
 
 interface Props {
   levers: ValueLeversType
@@ -35,13 +36,14 @@ const LEVERS = [
   },
 ]
 
-const LEVEL_LABEL: Record<number, string> = {
+const LEVEL_LABEL: Record<LeverLevel, string> = {
   1: 'Muy bajo', 2: 'Bajo', 3: 'Equilibrado', 4: 'Alto', 5: 'Máximo',
 }
 
 export function ValueLevers({ levers, onChange, previewPrice, valueMultiplier }: Props) {
   const handleChange = (key: keyof ValueLeversType, value: number) => {
-    onChange({ ...levers, [key]: value })
+    // El input range (min 1, max 5, step 1) solo produce niveles válidos.
+    onChange({ ...levers, [key]: value as LeverLevel })
   }
 
   return (
@@ -54,7 +56,7 @@ export function ValueLevers({ levers, onChange, previewPrice, valueMultiplier }:
       <div className="space-y-7">
         {LEVERS.map(({ key, label, description, low, mid, high }) => {
           const val = levers[key]
-          const fillPct = ((val - 1) / 4) * 100
+          const fillPct = ((val - LEVER_MIN) / (LEVER_MAX - LEVER_MIN)) * 100
 
           return (
             <div key={key}>
@@ -73,11 +75,11 @@ export function ValueLevers({ levers, onChange, previewPrice, valueMultiplier }:
 
               <input
                 type="range"
-                min={1}
-                max={5}
+                min={LEVER_MIN}
+                max={LEVER_MAX}
                 step={1}
                 value={val}
-                onChange={(e) => handleChange(key, parseInt(e.target.value))}
+                onChange={(e) => handleChange(key, parseInt(e.target.value, 10))}
                 style={{
                   background: `linear-gradient(to right, rgba(255,255,255,0.8) ${fillPct}%, rgba(255,255,255,0.1) ${fillPct}%)`,
                   transition: 'background 0.15s ease',

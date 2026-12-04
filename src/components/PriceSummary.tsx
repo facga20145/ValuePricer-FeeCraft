@@ -1,50 +1,51 @@
-import { useState } from 'react'
-import { FileText, Copy, Check } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { FileText, Copy, Check, Bookmark } from 'lucide-react'
 import type { PriceResult, CalculatorState } from '../types'
-import { formatCurrency } from '../utils/calculator'
-import { exportToPdf } from '../utils/exportPdf'
+import { formatCurrency, formatHours } from '../utils/format'
+import { buildBreakdown, buildProposalText, negotiationStats } from '../utils/quote'
 
 interface Props {
   result: PriceResult
   state: CalculatorState
+  projectName: string
+  isSaved: boolean
   onSave: () => void
 }
 
-export function PriceSummary({ result, state, onSave }: Props) {
-  const { suggestedPrice, minPrice, maxPrice, breakdown, valueMultiplier } = result
-  const [copied, setCopied] = useState(false)
+type CopyStatus = 'idle' | 'copied' | 'error'
 
-  const projectName = state.projectType!.name
-  const totalHours = state.estimatedHours * (1 + state.riskBuffer / 100)
-  const rangePercent = ((suggestedPrice - minPrice) / (maxPrice - minPrice)) * 100
-  const marginProtected = Math.round(((suggestedPrice - minPrice) / suggestedPrice) * 100)
+export function PriceSummary({ result, state, projectName, isSaved, onSave }: Props) {
+  const { suggestedPrice, minPrice, maxPrice, valueMultiplier, totalHours } = result
+  const breakdown = buildBreakdown(result)
+  const { positionPercent: rangePercent, marginProtected } = negotiationStats(result)
+  const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle')
+  const [exporting, setExporting] = useState(false)
+  const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const copied = copyStatus === 'copied'
+
+  useEffect(() => () => clearTimeout(copyTimer.current), [])
 
   const handleCopy = async () => {
-    const text = [
-      `Cotización — ${projectName}`,
-      ``,
-      `Precio sugerido: ${formatCurrency(suggestedPrice)}`,
-      `Rango: ${formatCurrency(minPrice)} — ${formatCurrency(maxPrice)}`,
-      ``,
-      `Desglose:`,
-      ...breakdown.map((item) =>
-        `  • ${item.label}: ${item.isMultiplier && item.amount > 0 ? '+' : ''}${formatCurrency(item.amount)}`
-      ),
-      ``,
-      `Horas totales: ${totalHours.toFixed(1)}h (incluye +${state.riskBuffer}% buffer)`,
-      `Multiplicador de valor: ×${valueMultiplier}`,
-      ``,
-      `Generado con ValuePricer · FeeCraft`,
-    ].join('\n')
-
-    await navigator.clipboard.writeText(text)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    try {
+      await navigator.clipboard.writeText(buildProposalText(projectName, state.riskBuffer, result))
+      setCopyStatus('copied')
+    } catch {
+      setCopyStatus('error')
+    }
+    clearTimeout(copyTimer.current)
+    copyTimer.current = setTimeout(() => setCopyStatus('idle'), 2000)
   }
 
-  const handleExportPdf = () => {
-    exportToPdf(state, result)
-    onSave()
+  const handleExportPdf = async () => {
+    setExporting(true)
+    try {
+      // jsPDF pesa ~600 kB: se carga solo cuando se exporta.
+      const { exportToPdf } = await import('../utils/exportPdf')
+      exportToPdf(projectName, state, result)
+      onSave()
+    } finally {
+      setExporting(false)
+    }
   }
 
   return (
@@ -89,7 +90,7 @@ export function PriceSummary({ result, state, onSave }: Props) {
           <div className="mt-7 space-y-3">
             {[
               { label: 'Margen protegido', value: `${marginProtected}%` },
-              { label: 'Horas totales',    value: `${totalHours.toFixed(1)}h` },
+              { label: 'Horas totales',    value: formatHours(totalHours) },
               { label: 'Multiplicador',    value: `×${valueMultiplier}` },
             ].map(({ label, value }) => (
               <div key={label} className="flex justify-between items-center">
@@ -106,9 +107,8 @@ export function PriceSummary({ result, state, onSave }: Props) {
             {breakdown.map((item, i) => (
               <div key={i} className="flex justify-between items-start">
                 <span className="text-sm text-[#888] font-light">{item.label}</span>
-                <span className={`text-sm font-semibold tabular-nums tracking-tight ${item.isMultiplier && item.amount > 0 ? 'text-white' : 'text-[#aaa]'}`}>
-                  {item.isMultiplier && item.amount > 0 ? '+' : ''}
-                  {formatCurrency(item.amount)}
+                <span className={`text-sm font-semibold tabular-nums tracking-tight ${item.isAdjustment && item.amountValue > 0 ? 'text-white' : 'text-[#aaa]'}`}>
+                  {item.amount}
                 </span>
               </div>
             ))}
@@ -123,10 +123,24 @@ export function PriceSummary({ result, state, onSave }: Props) {
       <div className="flex flex-col sm:flex-row gap-2 pt-6" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
         <button
           onClick={handleExportPdf}
-          className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg bg-white text-black text-sm font-semibold hover:bg-white/90 active:scale-[0.98] transition-all"
+          disabled={exporting}
+          className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg bg-white text-black text-sm font-semibold hover:bg-white/90 active:scale-[0.98] disabled:opacity-60 transition-all"
         >
           <FileText size={14} strokeWidth={2} />
-          Exportar PDF
+          {exporting ? 'Generando…' : 'Exportar PDF'}
+        </button>
+        <button
+          onClick={onSave}
+          disabled={isSaved}
+          style={{
+            background: isSaved ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.02)',
+            border: isSaved ? '1px solid rgba(255,255,255,0.15)' : '1px solid rgba(255,255,255,0.06)',
+            transition: 'all 0.2s ease',
+          }}
+          className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium active:scale-[0.98] ${isSaved ? 'text-white cursor-default' : 'text-[#555] hover:text-[#aaa]'}`}
+        >
+          {isSaved ? <Check size={14} /> : <Bookmark size={14} />}
+          {isSaved ? 'Guardado' : 'Guardar'}
         </button>
         <button
           onClick={handleCopy}
@@ -138,7 +152,7 @@ export function PriceSummary({ result, state, onSave }: Props) {
           className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium active:scale-[0.98] ${copied ? 'text-white' : 'text-[#555] hover:text-[#aaa]'}`}
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}
-          {copied ? 'Copiado' : 'Copiar propuesta'}
+          {copyStatus === 'copied' ? 'Copiado' : copyStatus === 'error' ? 'No se pudo copiar' : 'Copiar propuesta'}
         </button>
       </div>
     </div>
