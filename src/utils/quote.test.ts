@@ -7,6 +7,7 @@ import {
   describeWarning,
   explainFactors,
   negotiationStats,
+  packagesFromState,
   priceFromState,
   valuePricingNote,
 } from './quote'
@@ -18,6 +19,11 @@ const state: CalculatorState = {
   valueLevers: { businessImpact: 3, urgency: 2, exclusivity: 3, strategicValue: 3 },
   clientValue: null,
   valueShare: 15,
+  packages: [
+    { tier: 'basic', multiplier: 0.75, deliverables: ['Diseño', ''] },
+    { tier: 'recommended', multiplier: 1, deliverables: ['Diseño', 'Copy'] },
+    { tier: 'premium', multiplier: 1.5, deliverables: ['Diseño', 'Copy', 'Soporte 30 días'] },
+  ],
 }
 
 const allLevers = (level: 1 | 2 | 3 | 4 | 5) => ({
@@ -66,13 +72,35 @@ describe('textos de la cotización', () => {
     expect(buildBreakdown(low)[1].amount).toBe('-$336')
   })
 
-  it('genera el texto copiable', () => {
-    expect(buildProposalText('Landing Page', 20, result)).toBe(
+  it('calcula los paquetes a partir del precio sugerido', () => {
+    expect(packagesFromState(state, result).map((p) => [p.tier, p.price, p.deliverables])).toEqual([
+      ['basic', 2255, ['Diseño']],
+      ['recommended', 3007, ['Diseño', 'Copy']],
+      ['premium', 4511, ['Diseño', 'Copy', 'Soporte 30 días']],
+    ])
+  })
+
+  it('genera el texto copiable con los tres paquetes', () => {
+    expect(buildProposalText('Landing Page', 20, result, packagesFromState(state, result))).toBe(
       [
         'Cotización — Landing Page',
         '',
         'Precio sugerido: $3,007',
         'Rango: $2,556 — $3,458',
+        '',
+        'Opciones:',
+        '',
+        'Básico — $2,255',
+        '  • Diseño',
+        '',
+        'Recomendado — $3,007',
+        '  • Diseño',
+        '  • Copy',
+        '',
+        'Premium — $4,511',
+        '  • Diseño',
+        '  • Copy',
+        '  • Soporte 30 días',
         '',
         'Desglose:',
         '  • 48.0h × $35/h: $1,680',

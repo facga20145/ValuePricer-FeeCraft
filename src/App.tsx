@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react'
 import type { CalculatorState, ProjectType, ValueLevers } from './types'
 import { RECOMMENDED_RISK_BUFFER, VALUE_SHARE_DEFAULT } from './pricing'
 import { priceFromState } from './utils/quote'
+import { defaultPackages } from './data/packages'
 import { formatCurrency } from './utils/format'
 import { saveQuote, getHistory, clearHistory, isLatestQuote } from './utils/storage'
 import type { SavedQuote } from './utils/storage'
@@ -25,6 +26,7 @@ const INITIAL_STATE: CalculatorState = {
   },
   clientValue: null,
   valueShare: VALUE_SHARE_DEFAULT,
+  packages: defaultPackages(null),
 }
 
 export default function App() {
@@ -133,7 +135,12 @@ export default function App() {
                 <ProjectTypeSelector
                   selected={state.projectType}
                   onSelect={(type: ProjectType) => {
-                    setState((s) => ({ ...s, projectType: type }))
+                    // Al cambiar de tipo, los entregables pasan a ser los de ese tipo.
+                    setState((s) => ({
+                      ...s,
+                      projectType: type,
+                      packages: s.projectType?.id === type.id ? s.packages : defaultPackages(type.id),
+                    }))
                     clearTimeout(autoAdvanceTimer.current)
                     autoAdvanceTimer.current = setTimeout(() => setCurrentStepRaw(1), 300)
                   }}
@@ -167,6 +174,10 @@ export default function App() {
                   projectName={state.projectType.name}
                   isSaved={isLatestQuote(history, state)}
                   onSave={handleSave}
+                  onPackagesChange={(packages) => setState((s) => ({ ...s, packages }))}
+                  onPackagesReset={() =>
+                    setState((s) => ({ ...s, packages: defaultPackages(s.projectType?.id ?? null) }))
+                  }
                 />
               )}
             </div>

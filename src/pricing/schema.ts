@@ -1,6 +1,11 @@
 import { z } from 'zod'
 import {
   LEVER_LEVELS,
+  PACKAGE_DELIVERABLE_MAX_LENGTH,
+  PACKAGE_MAX_DELIVERABLES,
+  PACKAGE_MULTIPLIER_MAX,
+  PACKAGE_MULTIPLIER_MIN,
+  PACKAGE_TIERS,
   RISK_BUFFER_MAX,
   RISK_BUFFER_MIN,
   VALUE_SHARE_DEFAULT,
@@ -21,6 +26,22 @@ export const valueLeversSchema = z.object({
 export const clientValueSchema = z.number().nonnegative().finite().nullable()
 
 export const valueShareSchema = z.number().min(VALUE_SHARE_MIN).max(VALUE_SHARE_MAX)
+
+export const packageTierSchema = z.enum(PACKAGE_TIERS)
+
+export const packageConfigSchema = z.object({
+  tier: packageTierSchema,
+  multiplier: z.number().min(PACKAGE_MULTIPLIER_MIN).max(PACKAGE_MULTIPLIER_MAX),
+  deliverables: z.array(z.string().max(PACKAGE_DELIVERABLE_MAX_LENGTH)).max(PACKAGE_MAX_DELIVERABLES),
+})
+
+/** Exactamente un paquete por nivel, en orden: básico, recomendado, premium. */
+export const packageConfigsSchema = z
+  .array(packageConfigSchema)
+  .length(PACKAGE_TIERS.length)
+  .refine((list) => list.every((p, i) => p.tier === PACKAGE_TIERS[i]), {
+    message: 'Los paquetes deben ser basic, recommended y premium, en ese orden',
+  })
 
 export const pricingInputSchema = z.object({
   baseHourlyRate: z.number().positive().finite(),

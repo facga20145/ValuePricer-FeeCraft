@@ -1,6 +1,7 @@
-import { calculatePrice, NEGOTIATION_RANGE } from '../pricing'
+import { calculatePrice, computePackages, NEGOTIATION_RANGE } from '../pricing'
 import { LEVEL_LABEL, LEVER_LABEL } from '../data/levers'
-import type { CalculatorState, PriceFactor, PriceResult, PriceWarning } from '../types'
+import { PACKAGE_LABEL } from '../data/packages'
+import type { CalculatorState, PackageQuote, PriceFactor, PriceResult, PriceWarning } from '../types'
 import {
   formatCurrency,
   formatHours,
@@ -20,6 +21,11 @@ export function priceFromState(state: CalculatorState): PriceResult | null {
     clientValue: state.clientValue,
     valueShare: state.valueShare,
   })
+}
+
+/** Los tres paquetes con su precio, a partir del precio sugerido. */
+export function packagesFromState(state: CalculatorState, result: PriceResult): PackageQuote[] {
+  return computePackages(result.suggestedPrice, result.profitabilityFloor, state.packages)
 }
 
 export interface BreakdownLine {
@@ -129,13 +135,29 @@ export function negotiationStats(result: PriceResult) {
   }
 }
 
-export function buildProposalText(projectName: string, riskBuffer: number, result: PriceResult): string {
+function packageLines(packages: PackageQuote[]): string[] {
+  return packages.flatMap((pkg) => [
+    `${PACKAGE_LABEL[pkg.tier]} — ${formatCurrency(pkg.price)}`,
+    ...pkg.deliverables.map((d) => `  • ${d}`),
+    ``,
+  ])
+}
+
+export function buildProposalText(
+  projectName: string,
+  riskBuffer: number,
+  result: PriceResult,
+  packages: PackageQuote[],
+): string {
   return [
     `Cotización — ${projectName}`,
     ``,
     `Precio sugerido: ${formatCurrency(result.suggestedPrice)}`,
     `Rango: ${formatCurrency(result.minPrice)} — ${formatCurrency(result.maxPrice)}`,
     ``,
+    `Opciones:`,
+    ``,
+    ...packageLines(packages),
     `Desglose:`,
     ...buildBreakdown(result).map((line) => `  • ${line.label}: ${line.amount}`),
     ``,

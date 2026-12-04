@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PROJECT_TYPES } from '../data/projectTypes'
+import { defaultPackages } from '../data/packages'
 import type { CalculatorState } from '../types'
-import { clearHistory, getHistory, isLatestQuote, saveQuote } from './storage'
+import { clearHistory, getHistory, isLatestQuote, QUOTE_VERSION, saveQuote } from './storage'
 
 const KEY = 'feecraft_history'
 
@@ -26,15 +27,19 @@ const state = (hours = 40): CalculatorState => ({
   valueLevers: { businessImpact: 3, urgency: 2, exclusivity: 3, strategicValue: 3 },
   clientValue: null,
   valueShare: 15,
+  packages: defaultPackages('landing'),
 })
 
-/** Estado tal como lo guardaba la v1 (sin clientValue ni valueShare). */
+/** Estado tal como lo guardaba la v1 (sin clientValue, valueShare ni paquetes). */
 const v1State = (hours = 40) => {
   const s: Partial<CalculatorState> = state(hours)
   delete s.clientValue
   delete s.valueShare
+  delete s.packages
   return s
 }
+
+const meta = { id: '1712345678901', date: '4/12/2026', projectName: 'Landing Page', suggestedPrice: 3007 }
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', createMemoryStorage())
@@ -76,10 +81,56 @@ describe('historial', () => {
     expect(new Set(getHistory().map((q) => q.id)).size).toBe(5)
   })
 
-  it('lee el formato v1 que ya existe en los navegadores, con valores por defecto', () => {
-    const legacy = { id: '1712345678901', date: '4/12/2026', projectName: 'Landing Page', suggestedPrice: 3007 }
-    localStorage.setItem(KEY, JSON.stringify([{ ...legacy, state: v1State() }]))
-    expect(getHistory()).toEqual([{ ...legacy, state: state() }])
+  it('guarda con el número de versión actual', () => {
+    saveQuote(state(), 3007)
+    const raw = JSON.parse(localStorage.getItem(KEY)!)
+    expect(raw[0].version).toBe(QUOTE_VERSION)
+    expect(raw[0].state.packages).toEqual(state().packages)
+  })
+
+  it('migra el formato v1 que ya existe en los navegadores sin perder datos', () => {
+    localStorage.setItem(KEY, JSON.stringify([{ ...meta, state: v1State() }]))
+    expect(getHistory()).toEqual([{ ...meta, version: QUOTE_VERSION, state: state() }])
+  })
+
+  it('la migración usa los entregables del tipo de proyecto guardado', () => {
+    const ecommerce = { ...v1State(), projectType: PROJECT_TYPES[1] }
+    localStorage.setItem(KEY, JSON.stringify([{ ...meta, projectName: 'E-commerce', state: ecommerce }]))
+    expect(getHistory()[0].state.packages).toEqual(defaultPackages('ecommerce'))
+  })
+
+  it('conserva clientValue y valueShare de cotizaciones v1 que ya los tenían', () => {
+    const v1WithValue = { ...v1State(), clientValue: 50000, valueShare: 20 }
+    localStorage.setItem(KEY, JSON.stringify([{ ...meta, state: v1WithValue }]))
+    expect(getHistory()[0].state).toMatchObject({ clientValue: 50000, valueShare: 20 })
+  })
+
+  it('lee una mezcla de v1 y v2 manteniendo el orden', () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify([
+        { ...meta, id: 'nueva', version: 2, state: state(10) },
+        { ...meta, id: 'vieja', state: v1State(20) },
+      ]),
+    )
+    expect(getHistory().map((q) => [q.id, q.version, q.state.estimatedHours])).toEqual([
+      ['nueva', 2, 10],
+      ['vieja', 2, 20],
+    ])
+  })
+
+  it('la migración no reescribe localStorage hasta el próximo guardado', () => {
+    const raw = JSON.stringify([{ ...meta, state: v1State() }])
+    localStorage.setItem(KEY, raw)
+    getHistory()
+    expect(localStorage.getItem(KEY)).toBe(raw)
+    saveQuote(state(41), 1)
+    expect(JSON.parse(localStorage.getItem(KEY)!).map((q: { version: number }) => q.version)).toEqual([2, 2])
+  })
+
+  it('descarta versiones desconocidas (futuras)', () => {
+    localStorage.setItem(KEY, JSON.stringify([{ ...meta, version: 99, state: state() }]))
+    expect(getHistory()).toEqual([])
   })
 
   it('compara estados sin depender del orden de las claves', () => {
@@ -92,6 +143,7 @@ describe('historial', () => {
       riskBuffer: s.riskBuffer,
       estimatedHours: s.estimatedHours,
       projectType: s.projectType,
+      packages: s.packages,
     }
     expect(isLatestQuote(history, reordered)).toBe(true)
   })
@@ -99,6 +151,12 @@ describe('historial', () => {
   it('guarda el valor para el cliente', () => {
     saveQuote({ ...state(), clientValue: 50000, valueShare: 20 }, 10000)
     expect(getHistory()[0].state).toMatchObject({ clientValue: 50000, valueShare: 20 })
+  })
+
+  it('guarda los paquetes editados', () => {
+    const packages = state().packages.map((p) => ({ ...p, multiplier: p.multiplier + 0.1, deliverables: ['Uno'] }))
+    saveQuote({ ...state(), packages }, 3007)
+    expect(getHistory()[0].state.packages).toEqual(packages)
   })
 
   it('devuelve [] con JSON corrupto o que no es un array', () => {
@@ -109,10 +167,11 @@ describe('historial', () => {
   })
 
   it('descarta solo las entradas inválidas', () => {
-    const valid = { id: '1', date: 'x', projectName: 'Landing Page', suggestedPrice: 1, state: state() }
+    const valid = { version: 2, id: '1', date: 'x', projectName: 'Landing Page', suggestedPrice: 1, state: state() }
     const badValue = { ...valid, id: '3', state: { ...state(), clientValue: -5 } }
     const invalid = { ...valid, id: '2', state: { ...state(), valueLevers: { businessImpact: 9 } } }
-    localStorage.setItem(KEY, JSON.stringify([valid, invalid, badValue, null, 'texto']))
+    const badPackages = { ...valid, id: '4', state: { ...state(), packages: [] } }
+    localStorage.setItem(KEY, JSON.stringify([valid, invalid, badValue, badPackages, null, 'texto']))
     expect(getHistory().map((q) => q.id)).toEqual(['1'])
   })
 

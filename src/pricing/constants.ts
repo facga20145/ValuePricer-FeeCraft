@@ -55,6 +55,14 @@ export const VALUE_SHARE_MAX = 30
  * - 'max': se cobra el mayor de los dos (recomendado).
  * - 'weighted': promedio ponderado con VALUE_BLEND_WEIGHT para el precio por valor.
  */
+/** Paquetes que se ofrecen a partir del precio sugerido. */
+export const PACKAGE_TIERS = ['basic', 'recommended', 'premium'] as const
+export const DEFAULT_PACKAGE_MULTIPLIERS = { basic: 0.75, recommended: 1.0, premium: 1.5 } as const
+export const PACKAGE_MULTIPLIER_MIN = 0.25
+export const PACKAGE_MULTIPLIER_MAX = 5
+export const PACKAGE_MAX_DELIVERABLES = 20
+export const PACKAGE_DELIVERABLE_MAX_LENGTH = 200
+
 export type ValueBlendStrategy = 'max' | 'weighted'
 export const VALUE_BLEND_STRATEGY: ValueBlendStrategy = 'max'
 export const VALUE_BLEND_WEIGHT = 0.5

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileText, Copy, Check, Bookmark, AlertTriangle } from 'lucide-react'
-import type { PriceResult, CalculatorState } from '../types'
+import type { PriceResult, CalculatorState, PackageConfig } from '../types'
 import { formatCurrency, formatHours } from '../utils/format'
 import {
   buildBreakdown,
@@ -8,8 +8,10 @@ import {
   describeWarning,
   explainFactors,
   negotiationStats,
+  packagesFromState,
   valuePricingNote,
 } from '../utils/quote'
+import { PackageCards } from './PackageCards'
 
 interface Props {
   result: PriceResult
@@ -17,13 +19,24 @@ interface Props {
   projectName: string
   isSaved: boolean
   onSave: () => void
+  onPackagesChange: (packages: PackageConfig[]) => void
+  onPackagesReset: () => void
 }
 
 type CopyStatus = 'idle' | 'copied' | 'error'
 
-export function PriceSummary({ result, state, projectName, isSaved, onSave }: Props) {
+export function PriceSummary({
+  result,
+  state,
+  projectName,
+  isSaved,
+  onSave,
+  onPackagesChange,
+  onPackagesReset,
+}: Props) {
   const { suggestedPrice, minPrice, maxPrice, valueMultiplier, totalHours, profitabilityFloor, warnings } = result
   const breakdown = buildBreakdown(result)
+  const packages = packagesFromState(state, result)
   const factors = explainFactors(result)
   const note = valuePricingNote(result)
   const { positionPercent: rangePercent, floorPositionPercent, marginProtected } = negotiationStats(result)
@@ -36,7 +49,7 @@ export function PriceSummary({ result, state, projectName, isSaved, onSave }: Pr
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(buildProposalText(projectName, state.riskBuffer, result))
+      await navigator.clipboard.writeText(buildProposalText(projectName, state.riskBuffer, result, packages))
       setCopyStatus('copied')
     } catch {
       setCopyStatus('error')
@@ -50,7 +63,7 @@ export function PriceSummary({ result, state, projectName, isSaved, onSave }: Pr
     try {
       // jsPDF pesa ~600 kB: se carga solo cuando se exporta.
       const { exportToPdf } = await import('../utils/exportPdf')
-      exportToPdf(projectName, state, result)
+      exportToPdf(projectName, state, result, packages)
       onSave()
     } finally {
       setExporting(false)
@@ -81,6 +94,13 @@ export function PriceSummary({ result, state, projectName, isSaved, onSave }: Pr
           </div>
         )}
       </div>
+
+      <PackageCards
+        configs={state.packages}
+        quotes={packages}
+        onChange={onPackagesChange}
+        onReset={onPackagesReset}
+      />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8 sm:gap-10 mb-8">
         <div>

@@ -1,0 +1,155 @@
+import { useId, useState } from 'react'
+import { Plus, X, AlertTriangle } from 'lucide-react'
+import {
+  normalizePackageMultiplier,
+  PACKAGE_DELIVERABLE_MAX_LENGTH,
+  PACKAGE_MAX_DELIVERABLES,
+  PACKAGE_MULTIPLIER_MAX,
+  PACKAGE_MULTIPLIER_MIN,
+} from '../pricing'
+import { PACKAGE_LABEL } from '../data/packages'
+import type { PackageConfig, PackageQuote } from '../types'
+import { formatCurrency } from '../utils/format'
+
+interface Props {
+  configs: PackageConfig[]
+  quotes: PackageQuote[]
+  onChange: (configs: PackageConfig[]) => void
+  onReset: () => void
+}
+
+export function PackageCards({ configs, quotes, onChange, onReset }: Props) {
+  const update = (index: number, patch: Partial<PackageConfig>) =>
+    onChange(configs.map((c, i) => (i === index ? { ...c, ...patch } : c)))
+
+  return (
+    <div className="mb-10 sm:mb-12">
+      <div className="flex justify-between items-baseline mb-5">
+        <div className="text-[10px] text-[#666] uppercase tracking-widest font-medium">Opciones para el cliente</div>
+        <button onClick={onReset} className="text-xs text-[#555] hover:text-[#999] transition-colors">
+          restablecer
+        </button>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {configs.map((config, i) => (
+          <PackageCard
+            key={config.tier}
+            config={config}
+            quote={quotes[i]}
+            onChange={(patch) => update(i, patch)}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+interface CardProps {
+  config: PackageConfig
+  quote: PackageQuote
+  onChange: (patch: Partial<PackageConfig>) => void
+}
+
+function PackageCard({ config, quote, onChange }: CardProps) {
+  const multiplierId = useId()
+  const [draft, setDraft] = useState<string | null>(null)
+  const highlighted = config.tier === 'recommended'
+  const label = PACKAGE_LABEL[config.tier]
+
+  const commitMultiplier = () => {
+    if (draft === null) return
+    const parsed = parseFloat(draft.replace(',', '.'))
+    if (Number.isFinite(parsed)) {
+      onChange({ multiplier: Math.round(normalizePackageMultiplier(config.tier, parsed) * 100) / 100 })
+    }
+    setDraft(null)
+  }
+
+  const setDeliverable = (index: number, value: string) =>
+    onChange({ deliverables: config.deliverables.map((d, i) => (i === index ? value : d)) })
+
+  const removeDeliverable = (index: number) =>
+    onChange({ deliverables: config.deliverables.filter((_, i) => i !== index) })
+
+  const addDeliverable = () => onChange({ deliverables: [...config.deliverables, ''] })
+
+  return (
+    <div
+      className="rounded-xl p-4 flex flex-col"
+      style={{
+        background: highlighted ? 'rgba(255,255,255,0.06)' : '#1a1a1a',
+        border: highlighted ? '1px solid rgba(255,255,255,0.3)' : '1px solid rgba(255,255,255,0.07)',
+      }}
+    >
+      <div className="flex justify-between items-center mb-3">
+        <span className={`text-xs font-semibold uppercase tracking-widest ${highlighted ? 'text-white' : 'text-[#888]'}`}>
+          {label}
+        </span>
+        {highlighted && (
+          <span className="text-[10px] text-black bg-white rounded px-1.5 py-0.5 font-semibold">Sugerido</span>
+        )}
+      </div>
+
+      <div className="text-3xl font-bold text-white tracking-tight tabular-nums">{formatCurrency(quote.price)}</div>
+
+      <div className="flex items-center gap-1.5 mt-2 mb-4">
+        <label htmlFor={multiplierId} className="text-xs text-[#666]">Multiplicador ×</label>
+        <input
+          id={multiplierId}
+          type="text"
+          inputMode="decimal"
+          aria-describedby={`${multiplierId}-hint`}
+          value={draft ?? String(config.multiplier)}
+          onFocus={() => setDraft(String(config.multiplier))}
+          onChange={(e) => setDraft(e.target.value.replace(/[^\d.,]/g, ''))}
+          onBlur={commitMultiplier}
+          onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
+          className="w-14 bg-transparent text-xs text-[#ccc] tabular-nums outline-none border-b border-white/10 focus:border-white/40"
+        />
+        <span id={`${multiplierId}-hint`} className="sr-only">
+          Entre {PACKAGE_MULTIPLIER_MIN} y {PACKAGE_MULTIPLIER_MAX}
+        </span>
+      </div>
+
+      {quote.belowFloor && (
+        <div className="flex gap-1.5 items-start text-[11px] text-amber-300 mb-3">
+          <AlertTriangle size={12} className="shrink-0 mt-0.5" />
+          <span>Por debajo de tu piso de rentabilidad</span>
+        </div>
+      )}
+
+      <ul className="space-y-1.5 flex-1">
+        {config.deliverables.map((deliverable, i) => (
+          <li key={i} className="group flex items-center gap-1.5">
+            <span className="text-[#555] text-xs" aria-hidden>•</span>
+            <input
+              type="text"
+              value={deliverable}
+              maxLength={PACKAGE_DELIVERABLE_MAX_LENGTH}
+              placeholder="Entregable"
+              aria-label={`${label}: entregable ${i + 1}`}
+              onChange={(e) => setDeliverable(i, e.target.value)}
+              className="flex-1 min-w-0 bg-transparent text-xs text-[#bbb] outline-none border-b border-transparent focus:border-white/20 placeholder:text-[#444]"
+            />
+            <button
+              onClick={() => removeDeliverable(i)}
+              aria-label={`Quitar "${deliverable || `entregable ${i + 1}`}" de ${label}`}
+              className="text-[#444] hover:text-red-400 opacity-60 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+            >
+              <X size={12} />
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      {config.deliverables.length < PACKAGE_MAX_DELIVERABLES && (
+        <button
+          onClick={addDeliverable}
+          className="mt-3 flex items-center gap-1 text-xs text-[#555] hover:text-[#aaa] transition-colors self-start"
+        >
+          <Plus size={12} /> agregar entregable
+        </button>
+      )}
+    </div>
+  )
+}

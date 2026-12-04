@@ -1,8 +1,11 @@
-import type { ValueLevers } from '../pricing'
+import type { PackageConfig, ValueLevers } from '../pricing'
 
 export type {
   LeverKey,
   LeverLevel,
+  PackageConfig,
+  PackageQuote,
+  PackageTier,
   PriceFactor,
   PriceResult,
   PriceWarning,
@@ -25,4 +28,6 @@ export interface CalculatorState {
   clientValue: number | null
   /** % del valor para el cliente que se cobra. */
   valueShare: number
+  /** Básico, Recomendado y Premium, en ese orden. */
+  packages: PackageConfig[]
 }

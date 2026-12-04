@@ -1,5 +1,21 @@
 import type { z } from 'zod'
-import type { leverLevelSchema, pricingInputSchema, valueLeversSchema } from './schema'
+import type {
+  leverLevelSchema,
+  packageConfigSchema,
+  packageTierSchema,
+  pricingInputSchema,
+  valueLeversSchema,
+} from './schema'
+
+export type PackageTier = z.infer<typeof packageTierSchema>
+export type PackageConfig = z.infer<typeof packageConfigSchema>
+
+/** Un paquete con su precio ya calculado. */
+export interface PackageQuote extends PackageConfig {
+  price: number
+  /** El precio del paquete no cubre el piso de rentabilidad. */
+  belowFloor: boolean
+}
 
 export type LeverLevel = z.infer<typeof leverLevelSchema>
 export type ValueLevers = z.infer<typeof valueLeversSchema>

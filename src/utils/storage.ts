@@ -1,32 +1,87 @@
 import { z } from 'zod'
-import { clientValueSchema, VALUE_SHARE_DEFAULT, valueLeversSchema, valueShareSchema } from '../pricing'
+import {
+  clientValueSchema,
+  packageConfigsSchema,
+  VALUE_SHARE_DEFAULT,
+  valueLeversSchema,
+  valueShareSchema,
+} from '../pricing'
+import { defaultPackages } from '../data/packages'
 import type { CalculatorState } from '../types'
 
 const STORAGE_KEY = 'feecraft_history'
 const MAX_HISTORY = 5
 
-const savedQuoteSchema = z.object({
+/** Versión actual del formato de cada cotización guardada. */
+export const QUOTE_VERSION = 2
+
+const projectTypeSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  baseHourlyRate: z.number(),
+})
+
+const baseStateShape = {
+  projectType: projectTypeSchema,
+  estimatedHours: z.number(),
+  riskBuffer: z.number(),
+  valueLevers: valueLeversSchema,
+}
+
+const quoteMetaShape = {
   id: z.string(),
   date: z.string(),
   projectName: z.string(),
   suggestedPrice: z.number(),
+}
+
+/** v2: agrega versión, valor para el cliente y paquetes. */
+const savedQuoteSchema = z.object({
+  version: z.literal(QUOTE_VERSION),
+  ...quoteMetaShape,
   state: z.object({
-    projectType: z.object({
-      id: z.string(),
-      name: z.string(),
-      description: z.string(),
-      baseHourlyRate: z.number(),
-    }),
-    estimatedHours: z.number(),
-    riskBuffer: z.number(),
-    valueLevers: valueLeversSchema,
-    // Campos agregados en la v2: las cotizaciones anteriores no los tienen.
-    clientValue: clientValueSchema.default(null),
-    valueShare: valueShareSchema.default(VALUE_SHARE_DEFAULT),
+    ...baseStateShape,
+    clientValue: clientValueSchema,
+    valueShare: valueShareSchema,
+    packages: packageConfigsSchema,
+  }),
+})
+
+/** v1: sin campo de versión. clientValue/valueShare pueden existir en builds de desarrollo. */
+const savedQuoteV1Schema = z.object({
+  version: z.undefined().optional(),
+  ...quoteMetaShape,
+  state: z.object({
+    ...baseStateShape,
+    clientValue: clientValueSchema.optional(),
+    valueShare: valueShareSchema.optional(),
   }),
 })
 
 export type SavedQuote = z.infer<typeof savedQuoteSchema>
+
+function migrateV1(quote: z.infer<typeof savedQuoteV1Schema>): SavedQuote {
+  return {
+    ...quote,
+    version: QUOTE_VERSION,
+    state: {
+      ...quote.state,
+      clientValue: quote.state.clientValue ?? null,
+      valueShare: quote.state.valueShare ?? VALUE_SHARE_DEFAULT,
+      packages: defaultPackages(quote.state.projectType.id),
+    },
+  }
+}
+
+/** Valida una entrada y la lleva al formato actual. null si no se puede leer. */
+export function parseSavedQuote(entry: unknown): SavedQuote | null {
+  const current = savedQuoteSchema.safeParse(entry)
+  if (current.success) return current.data
+  const v1 = savedQuoteV1Schema.safeParse(entry)
+  if (v1.success) return migrateV1(v1.data)
+  return null
+}
 
 function newId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -62,6 +117,7 @@ export function saveQuote(state: CalculatorState, suggestedPrice: number): Saved
   if (isLatestQuote(history, state)) return history
 
   const newQuote: SavedQuote = {
+    version: QUOTE_VERSION,
     id: newId(),
     date: new Date().toLocaleDateString('es-ES'),
     projectName: state.projectType.name,
@@ -78,17 +134,18 @@ export function saveQuote(state: CalculatorState, suggestedPrice: number): Saved
   return updated
 }
 
-/** Lee el historial descartando entradas corruptas o con formato desconocido. */
+/**
+ * Lee el historial migrando en memoria las cotizaciones antiguas al formato
+ * actual y descartando las corruptas. No escribe: la migración se persiste
+ * en el próximo guardado.
+ */
 export function getHistory(): SavedQuote[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return []
     const data: unknown = JSON.parse(raw)
     if (!Array.isArray(data)) return []
-    return data.flatMap((entry) => {
-      const parsed = savedQuoteSchema.safeParse(entry)
-      return parsed.success ? [parsed.data] : []
-    })
+    return data.flatMap((entry) => parseSavedQuote(entry) ?? [])
   } catch {
     return []
   }
