@@ -1,17 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileText, Copy, Check, Bookmark, AlertTriangle } from 'lucide-react'
 import type { PriceResult, CalculatorState, PackageConfig } from '../types'
-import { formatCurrency, formatHours } from '../utils/format'
+import { formatHours } from '../utils/format'
+import { useMoney } from '../currency/MoneyContext'
+import type { TaxConfig } from '../pricing'
 import {
   buildBreakdown,
   buildProposalText,
+  describeExchangeRate,
   describeWarning,
   explainFactors,
   negotiationStats,
   packagesFromState,
+  taxesFromState,
   valuePricingNote,
 } from '../utils/quote'
 import { PackageCards } from './PackageCards'
+import { TaxSection } from './TaxSection'
 
 interface Props {
   result: PriceResult
@@ -21,6 +26,7 @@ interface Props {
   onSave: () => void
   onPackagesChange: (packages: PackageConfig[]) => void
   onPackagesReset: () => void
+  onTaxChange: (tax: TaxConfig) => void
 }
 
 type CopyStatus = 'idle' | 'copied' | 'error'
@@ -33,12 +39,16 @@ export function PriceSummary({
   onSave,
   onPackagesChange,
   onPackagesReset,
+  onTaxChange,
 }: Props) {
+  const money = useMoney()
+  const taxes = taxesFromState(state, result, money)
+  const fxNote = describeExchangeRate(money)
   const { suggestedPrice, minPrice, maxPrice, valueMultiplier, totalHours, profitabilityFloor, warnings } = result
-  const breakdown = buildBreakdown(result)
+  const breakdown = buildBreakdown(result, money)
   const packages = packagesFromState(state, result)
-  const factors = explainFactors(result)
-  const note = valuePricingNote(result)
+  const factors = explainFactors(result, money)
+  const note = valuePricingNote(result, money)
   const { positionPercent: rangePercent, floorPositionPercent, marginProtected } = negotiationStats(result)
   const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle')
   const [exporting, setExporting] = useState(false)
@@ -49,7 +59,9 @@ export function PriceSummary({
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(buildProposalText(projectName, state.riskBuffer, result, packages))
+      await navigator.clipboard.writeText(
+        buildProposalText(projectName, state.riskBuffer, result, packages, money, taxes),
+      )
       setCopyStatus('copied')
     } catch {
       setCopyStatus('error')
@@ -63,7 +75,7 @@ export function PriceSummary({
     try {
       // jsPDF pesa ~600 kB: se carga solo cuando se exporta.
       const { exportToPdf } = await import('../utils/exportPdf')
-      exportToPdf(projectName, state, result, packages)
+      exportToPdf(projectName, state, result, packages, money, taxes)
       onSave()
     } finally {
       setExporting(false)
@@ -75,9 +87,10 @@ export function PriceSummary({
       <div className="mb-10 sm:mb-12 pb-10 sm:pb-12" style={{ borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
         <div className="text-[10px] text-[#666] uppercase tracking-widest mb-4 font-medium">Precio sugerido</div>
         <div className="text-6xl sm:text-7xl font-bold text-white tracking-tighter mb-2 leading-none">
-          {formatCurrency(suggestedPrice)}
+          {money.format(suggestedPrice)}
         </div>
         <div className="text-[#555] text-sm font-light mt-2">{projectName}</div>
+        {fxNote && <div className="text-[#555] text-xs font-light mt-1">{fxNote}</div>}
 
         {warnings.length > 0 && (
           <div role="alert" className="mt-6 space-y-2">
@@ -88,7 +101,7 @@ export function PriceSummary({
                 style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.3)' }}
               >
                 <AlertTriangle size={15} className="shrink-0 mt-0.5 text-amber-400" />
-                <span className="font-light leading-relaxed">{describeWarning(warning)}</span>
+                <span className="font-light leading-relaxed">{describeWarning(warning, money)}</span>
               </div>
             ))}
           </div>
@@ -106,15 +119,15 @@ export function PriceSummary({
         <div>
           <div className="text-[10px] text-[#666] uppercase tracking-widest mb-5 font-medium">Rango de negociación</div>
           <div className="flex justify-between text-sm text-[#888] mb-4 font-light">
-            <span>{formatCurrency(minPrice)}</span>
-            <span>{formatCurrency(maxPrice)}</span>
+            <span>{money.format(minPrice)}</span>
+            <span>{money.format(maxPrice)}</span>
           </div>
           <div className="relative h-1 rounded-full" style={{ background: 'rgba(255,255,255,0.08)' }}>
             {floorPositionPercent !== null && (
               <div
                 className="absolute inset-y-0 left-0 rounded-l-full"
                 style={{ width: `${floorPositionPercent}%`, background: 'rgba(245,158,11,0.45)' }}
-                title={`Por debajo de ${formatCurrency(profitabilityFloor)} pierdes rentabilidad`}
+                title={`Por debajo de ${money.format(profitabilityFloor)} pierdes rentabilidad`}
               />
             )}
             <div
@@ -133,7 +146,7 @@ export function PriceSummary({
               <div
                 className="absolute -top-8 left-1/2 -translate-x-1/2 text-black text-xs font-bold whitespace-nowrap tracking-tight px-2 py-0.5 rounded-md bg-white"
               >
-                {formatCurrency(suggestedPrice)}
+                {money.format(suggestedPrice)}
               </div>
             </div>
           </div>
@@ -141,7 +154,7 @@ export function PriceSummary({
           <div className="mt-7 space-y-3">
             {[
               { label: 'Margen protegido', value: `${marginProtected}%` },
-              { label: 'Piso de rentabilidad', value: formatCurrency(profitabilityFloor) },
+              { label: 'Piso de rentabilidad', value: money.format(profitabilityFloor) },
               { label: 'Horas totales',    value: formatHours(totalHours) },
               { label: 'Multiplicador',    value: `×${valueMultiplier}` },
             ].map(({ label, value }) => (
@@ -166,11 +179,13 @@ export function PriceSummary({
             ))}
             <div className="flex justify-between items-center pt-3.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
               <span className="text-sm font-semibold text-[#aaa] tracking-tight">Total</span>
-              <span className="text-base font-bold text-white tabular-nums tracking-tight">{formatCurrency(suggestedPrice)}</span>
+              <span className="text-base font-bold text-white tabular-nums tracking-tight">{money.format(suggestedPrice)}</span>
             </div>
           </div>
         </div>
       </div>
+
+      <TaxSection tax={state.tax} taxes={taxes} onChange={onTaxChange} />
 
       <div className="mb-8 pt-8" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
         <div className="text-[10px] text-[#666] uppercase tracking-widest mb-5 font-medium">Por qué este precio</div>

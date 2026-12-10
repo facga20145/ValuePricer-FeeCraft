@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ProjectType } from '../types'
 import { PROJECT_TYPES } from '../data/projectTypes'
+import { useMoney } from '../currency/MoneyContext'
 import { Monitor, ShoppingCart, LayoutDashboard, Terminal, TrendingUp, Smartphone } from 'lucide-react'
 
 interface Props {
@@ -19,6 +20,7 @@ const ICONS: Record<string, React.ElementType> = {
 
 export function ProjectTypeSelector({ selected, onSelect }: Props) {
   const [hoveredId, setHoveredId] = useState<string | null>(null)
+  const money = useMoney()
 
   return (
     <div>
@@ -102,7 +104,7 @@ export function ProjectTypeSelector({ selected, onSelect }: Props) {
                 color: isSelected ? 'rgba(255,255,255,0.7)' : '#666',
                 transition: 'color 0.15s ease',
               }}>
-                ${type.baseHourlyRate}/h
+                {money.formatRate(type.baseHourlyRate)}
               </div>
             </button>
           )

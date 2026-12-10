@@ -5,7 +5,7 @@ import {
   VALUE_SHARE_RECOMMENDED_MAX,
   VALUE_SHARE_RECOMMENDED_MIN,
 } from '../pricing'
-import { formatCurrency } from '../utils/format'
+import { useMoney } from '../currency/MoneyContext'
 
 interface Props {
   clientValue: number | null
@@ -24,6 +24,7 @@ export function ClientValueInput({
   onClientValueChange,
   onValueShareChange,
 }: Props) {
+  const money = useMoney()
   const valueId = useId()
   const shareId = useId()
   const fillPct = ((valueShare - VALUE_SHARE_MIN) / (VALUE_SHARE_MAX - VALUE_SHARE_MIN)) * 100
@@ -51,7 +52,7 @@ export function ClientValueInput({
         className="flex items-center h-11 rounded-lg px-3 focus-within:border-white/30"
         style={{ background: '#1a1a1a', border: '1px solid rgba(255,255,255,0.08)' }}
       >
-        <span className="text-[#666] text-sm mr-1">$</span>
+        <span className="text-[#666] text-xs mr-2 font-medium">{money.currency}</span>
         <input
           id={valueId}
           type="text"
@@ -89,7 +90,7 @@ export function ClientValueInput({
           />
           {valuePrice !== null && (
             <p className="text-xs text-[#888] mt-3 font-light">
-              Precio por valor: <span className="text-[#ddd] font-medium tabular-nums">{formatCurrency(valuePrice)}</span>
+              Precio por valor: <span className="text-[#ddd] font-medium tabular-nums">{money.format(valuePrice)}</span>
               {' '}— se usa si supera al precio por esfuerzo.
             </p>
           )}

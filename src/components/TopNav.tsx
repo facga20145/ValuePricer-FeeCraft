@@ -1,4 +1,8 @@
+import type { ReactNode } from 'react'
+
 interface Props {
+  /** Controles a la derecha (p. ej. el selector de moneda). */
+  actions?: ReactNode
   currentStep: number
   onStepClick: (step: number) => void
   completedSteps: number[]
@@ -6,7 +10,7 @@ interface Props {
 
 const STEPS = ['Proyecto', 'Horas', 'Valor', 'Resultado']
 
-export function TopNav({ currentStep, onStepClick, completedSteps }: Props) {
+export function TopNav({ actions, currentStep, onStepClick, completedSteps }: Props) {
   return (
     <nav
       className="flex items-center justify-between px-4 sm:px-8 py-4"
@@ -58,6 +62,7 @@ export function TopNav({ currentStep, onStepClick, completedSteps }: Props) {
         ))}
         <span className="ml-1 text-[11px] text-[#444] font-medium">{STEPS[currentStep]}</span>
       </div>
+      {actions}
     </nav>
   )
 }

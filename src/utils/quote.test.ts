@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { PROJECT_TYPES } from '../data/projectTypes'
 import type { CalculatorState } from '../types'
+import { BASE_EXCHANGE_RATE } from '../currency/money'
+import { DEFAULT_TAX_CONFIG } from '../data/taxPresets'
 import {
   buildBreakdown,
   buildProposalText,
+  describeExchangeRate,
   describeWarning,
   explainFactors,
+  moneyFromState,
   negotiationStats,
   packagesFromState,
   priceFromState,
+  taxesFromState,
   valuePricingNote,
 } from './quote'
 
@@ -24,6 +29,8 @@ const state: CalculatorState = {
     { tier: 'recommended', multiplier: 1, deliverables: ['Diseño', 'Copy'] },
     { tier: 'premium', multiplier: 1.5, deliverables: ['Diseño', 'Copy', 'Soporte 30 días'] },
   ],
+  exchangeRate: BASE_EXCHANGE_RATE,
+  tax: DEFAULT_TAX_CONFIG,
 }
 
 const allLevers = (level: 1 | 2 | 3 | 4 | 5) => ({
@@ -173,5 +180,69 @@ describe('negotiationStats', () => {
       positionPercent: 50,
       marginProtected: 15,
     })
+  })
+})
+
+describe('cotización en otra moneda', () => {
+  const plain = (s: string) => s.replace(new RegExp(`[${String.fromCharCode(0xa0, 0x202f)}]`, 'g'), ' ')
+  const penRate = { currency: 'PEN' as const, rate: 3.465758, date: '2026-12-09' }
+  const penState: CalculatorState = { ...state, exchangeRate: penRate }
+  const money = moneyFromState(penState)
+  const result = priceFromState(penState)!
+
+  it('el precio en USD no cambia; solo se convierte al mostrarlo', () => {
+    expect(result.suggestedPrice).toBe(3007)
+    expect(plain(money.format(result.suggestedPrice))).toBe('S/ 10,422')
+  })
+
+  it('las líneas del desglose suman exactamente el precio convertido', () => {
+    for (const clientValue of [null, 50000, 200000]) {
+      const s = { ...penState, clientValue }
+      const r = priceFromState(s)!
+      const sum = buildBreakdown(r, money).reduce((acc, l) => acc + l.amountValue, 0)
+      expect(sum).toBe(money.toLocal(r.suggestedPrice))
+    }
+  })
+
+  it('interpreta el valor para el cliente en la moneda de la cotización', () => {
+    // S/ 200,000 ≈ $57,707 → 15% ≈ $8,656
+    const r = priceFromState({ ...penState, clientValue: 200000 })!
+    expect(r.valuePrice).toBe(Math.round((200000 / 3.465758) * 0.15))
+    expect(plain(buildBreakdown(r, money)[2].label)).toBe('Precio por valor (15% de S/ 200,000/año)')
+  })
+
+  it('describe el tipo de cambio usado, con su fecha', () => {
+    expect(describeExchangeRate(money)).toBe('1 USD = 3.4658 PEN (tipo de cambio del 09/12/2026)')
+    expect(describeExchangeRate(moneyFromState(state))).toBeNull()
+  })
+
+  it('calcula los impuestos sobre el precio convertido', () => {
+    const taxed = { ...penState, tax: { enabled: true, country: 'PE', vatRate: 18, withholdingRate: 8 } }
+    expect(taxesFromState(taxed, result)).toEqual({
+      subtotal: 10422,
+      vat: 1876,
+      totalForClient: 12298,
+      withholding: 834,
+      clientPays: 11464,
+      freelancerNet: 9588,
+      vatLabel: 'IGV',
+      vatRate: 18,
+      withholdingLabel: 'Retención 4ta categoría',
+      withholdingRate: 8,
+    })
+    expect(taxesFromState(penState, result)).toBeNull()
+  })
+
+  it('el texto copiable incluye moneda, tipo de cambio e impuestos', () => {
+    const taxed = { ...penState, tax: { enabled: true, country: 'PE', vatRate: 18, withholdingRate: 8 } }
+    const text = plain(
+      buildProposalText('Landing Page', 20, result, packagesFromState(taxed, result), money, taxesFromState(taxed, result)),
+    )
+    expect(text).toContain('Precio sugerido: S/ 10,422')
+    expect(text).toContain('1 USD = 3.4658 PEN (tipo de cambio del 09/12/2026)')
+    expect(text).toContain('Básico — S/ 7,815')
+    expect(text).toContain('  • IGV (18%): S/ 1,876')
+    expect(text).toContain('  • Retención 4ta categoría (8%): -S/ 834')
+    expect(text).toContain('  • Neto a pagar: S/ 11,464')
   })
 })

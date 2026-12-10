@@ -1,8 +1,9 @@
 import { jsPDF } from 'jspdf'
 import type { CalculatorState, PackageQuote, PriceResult } from '../types'
 import { PACKAGE_LABEL } from '../data/packages'
-import { formatCurrency, formatHours, formatRate } from './format'
-import { buildBreakdown } from './quote'
+import { formatHours } from './format'
+import { buildBreakdown, describeExchangeRate, taxLines, type TaxLines } from './quote'
+import { USD_MONEY, type Money } from '../currency/money'
 
 const PAGE_TOP = 25
 const CONTENT_BOTTOM = 268
@@ -22,11 +23,13 @@ export function exportToPdf(
   state: CalculatorState,
   result: PriceResult,
   packages: PackageQuote[],
+  money: Money = USD_MONEY,
+  taxes: TaxLines | null = null,
 ) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
   const { estimatedHours, riskBuffer, valueLevers } = state
   const { suggestedPrice, minPrice, maxPrice, basePrice, valueMultiplier, totalHours, baseHourlyRate } = result
-  const breakdown = buildBreakdown(result)
+  const breakdown = buildBreakdown(result, money)
   const date = new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })
 
   let y = 0
@@ -93,15 +96,22 @@ export function exportToPdf(
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(36)
   doc.setTextColor(...INK)
-  doc.text(formatCurrency(suggestedPrice), LEFT, 52)
+  doc.text(money.format(suggestedPrice), LEFT, 52)
 
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(8.5)
   doc.setTextColor(...SUB)
-  doc.text(`Rango  ${formatCurrency(minPrice)} — ${formatCurrency(maxPrice)}`, LEFT, 60)
+  doc.text(`Rango  ${money.format(minPrice)} — ${money.format(maxPrice)}`, LEFT, 60)
   doc.text(`Multiplicador  ×${valueMultiplier}`, RIGHT, 60, { align: 'right' })
 
   y = 68
+  const fx = describeExchangeRate(money)
+  if (fx) {
+    doc.setFontSize(7.5)
+    doc.setTextColor(...FAINT)
+    doc.text(fx, LEFT, 65)
+    y = 71
+  }
 
   // ── Opciones (3 columnas) ───────────────────────────────────
   const GAP = 5
@@ -140,7 +150,7 @@ export function exportToPdf(
     cy += 9
     doc.setFontSize(16)
     doc.setTextColor(...INK)
-    doc.text(formatCurrency(pkg.price), x + PAD, cy)
+    doc.text(money.format(pkg.price), x + PAD, cy)
 
     cy += 9
     doc.setFont('helvetica', 'normal')
@@ -163,17 +173,25 @@ export function exportToPdf(
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(10)
   doc.setTextColor(...INK)
-  doc.text('Total', LEFT, y)
-  doc.text(formatCurrency(suggestedPrice), RIGHT, y, { align: 'right' })
+  doc.text(taxes ? 'Subtotal' : 'Total', LEFT, y)
+  doc.text(money.format(suggestedPrice), RIGHT, y, { align: 'right' })
   y += 9
+
+  // ── Impuestos ───────────────────────────────────────────────
+  if (taxes) {
+    const lines = taxLines(taxes, money)
+    sectionTitle('IMPUESTOS', lines.length * BREAKDOWN_STEP)
+    lines.forEach(([text, value]) => (y = row(text, value, BREAKDOWN_STEP)))
+    y += 2
+  }
 
   // ── Horas | Factores de valor (dos columnas) ────────────────
   const hoursRows: [string, string][] = [
     ['Horas estimadas',     `${estimatedHours}h`],
     ['Buffer de riesgo',    `+${riskBuffer}%`],
     ['Total con buffer',    formatHours(totalHours)],
-    ['Tarifa base',         formatRate(baseHourlyRate)],
-    ['Coste base (tiempo)', formatCurrency(basePrice)],
+    ['Tarifa base',         money.formatRate(baseHourlyRate)],
+    ['Coste base (tiempo)', money.format(basePrice)],
   ]
   const levers = [
     { label: 'Impacto al negocio', v: valueLevers.businessImpact },

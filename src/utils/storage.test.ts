@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PROJECT_TYPES } from '../data/projectTypes'
 import { defaultPackages } from '../data/packages'
 import type { CalculatorState } from '../types'
+import { BASE_EXCHANGE_RATE } from '../currency/money'
+import { DEFAULT_TAX_CONFIG } from '../data/taxPresets'
 import { clearHistory, getHistory, isLatestQuote, QUOTE_VERSION, saveQuote } from './storage'
 
 const KEY = 'feecraft_history'
@@ -28,6 +30,8 @@ const state = (hours = 40): CalculatorState => ({
   clientValue: null,
   valueShare: 15,
   packages: defaultPackages('landing'),
+  exchangeRate: BASE_EXCHANGE_RATE,
+  tax: DEFAULT_TAX_CONFIG,
 })
 
 /** Estado tal como lo guardaba la v1 (sin clientValue, valueShare ni paquetes). */
@@ -36,6 +40,8 @@ const v1State = (hours = 40) => {
   delete s.clientValue
   delete s.valueShare
   delete s.packages
+  delete s.exchangeRate
+  delete s.tax
   return s
 }
 
@@ -105,17 +111,22 @@ describe('historial', () => {
     expect(getHistory()[0].state).toMatchObject({ clientValue: 50000, valueShare: 20 })
   })
 
-  it('lee una mezcla de v1 y v2 manteniendo el orden', () => {
+  it('lee una mezcla de v1, v2 y v3 manteniendo el orden', () => {
+    const v2State: Partial<CalculatorState> = state(15)
+    delete v2State.exchangeRate
+    delete v2State.tax
     localStorage.setItem(
       KEY,
       JSON.stringify([
-        { ...meta, id: 'nueva', version: 2, state: state(10) },
-        { ...meta, id: 'vieja', state: v1State(20) },
+        { ...meta, id: 'v3', version: 3, state: state(10) },
+        { ...meta, id: 'v2', version: 2, state: v2State },
+        { ...meta, id: 'v1', state: v1State(20) },
       ]),
     )
     expect(getHistory().map((q) => [q.id, q.version, q.state.estimatedHours])).toEqual([
-      ['nueva', 2, 10],
-      ['vieja', 2, 20],
+      ['v3', QUOTE_VERSION, 10],
+      ['v2', QUOTE_VERSION, 15],
+      ['v1', QUOTE_VERSION, 20],
     ])
   })
 
@@ -125,7 +136,7 @@ describe('historial', () => {
     getHistory()
     expect(localStorage.getItem(KEY)).toBe(raw)
     saveQuote(state(41), 1)
-    expect(JSON.parse(localStorage.getItem(KEY)!).map((q: { version: number }) => q.version)).toEqual([2, 2])
+    expect(JSON.parse(localStorage.getItem(KEY)!).map((q: { version: number }) => q.version)).toEqual([QUOTE_VERSION, QUOTE_VERSION])
   })
 
   it('descarta versiones desconocidas (futuras)', () => {
@@ -144,6 +155,8 @@ describe('historial', () => {
       estimatedHours: s.estimatedHours,
       projectType: s.projectType,
       packages: s.packages,
+      tax: s.tax,
+      exchangeRate: s.exchangeRate,
     }
     expect(isLatestQuote(history, reordered)).toBe(true)
   })

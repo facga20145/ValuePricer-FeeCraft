@@ -1,16 +1,21 @@
-import { calculatePrice, computePackages, NEGOTIATION_RANGE } from '../pricing'
+import { calculatePrice, computePackages, computeTaxes, NEGOTIATION_RANGE, type TaxBreakdown } from '../pricing'
 import { LEVEL_LABEL, LEVER_LABEL } from '../data/levers'
 import { PACKAGE_LABEL } from '../data/packages'
+import { taxPreset } from '../data/taxPresets'
+import { createMoney, USD_MONEY, type Money } from '../currency/money'
+import { BASE_CURRENCY } from '../currency/currencies'
 import type { CalculatorState, PackageQuote, PriceFactor, PriceResult, PriceWarning } from '../types'
-import {
-  formatCurrency,
-  formatHours,
-  formatRate,
-  formatSignedCurrency,
-  formatSignedPercent,
-} from './format'
+import { formatHours, formatSignedPercent } from './format'
 
-/** Adapta el estado del wizard a la entrada del motor de precios. */
+/** Money de la cotización: su moneda y su tipo de cambio congelado. */
+export function moneyFromState(state: CalculatorState): Money {
+  return createMoney(state.exchangeRate)
+}
+
+/**
+ * Adapta el estado del wizard a la entrada del motor de precios.
+ * El motor trabaja en USD: el valor para el cliente se convierte.
+ */
 export function priceFromState(state: CalculatorState): PriceResult | null {
   if (!state.projectType) return null
   return calculatePrice({
@@ -18,14 +23,34 @@ export function priceFromState(state: CalculatorState): PriceResult | null {
     estimatedHours: state.estimatedHours,
     riskBuffer: state.riskBuffer,
     valueLevers: state.valueLevers,
-    clientValue: state.clientValue,
+    clientValue: state.clientValue === null ? null : state.clientValue / state.exchangeRate.rate,
     valueShare: state.valueShare,
   })
 }
 
-/** Los tres paquetes con su precio, a partir del precio sugerido. */
+/** Los tres paquetes con su precio (USD), a partir del precio sugerido. */
 export function packagesFromState(state: CalculatorState, result: PriceResult): PackageQuote[] {
   return computePackages(result.suggestedPrice, result.profitabilityFloor, state.packages)
+}
+
+export interface TaxLines extends TaxBreakdown {
+  vatLabel: string
+  vatRate: number
+  withholdingLabel: string
+  withholdingRate: number
+}
+
+/** Impuestos sobre el precio sugerido, en la moneda de la cotización. null si están desactivados. */
+export function taxesFromState(state: CalculatorState, result: PriceResult, money = moneyFromState(state)): TaxLines | null {
+  if (!state.tax.enabled) return null
+  const preset = taxPreset(state.tax.country)
+  return {
+    ...computeTaxes(money.toLocal(result.suggestedPrice), state.tax),
+    vatLabel: preset.vatLabel,
+    vatRate: state.tax.vatRate,
+    withholdingLabel: preset.withholdingLabel,
+    withholdingRate: state.tax.withholdingRate,
+  }
 }
 
 export interface BreakdownLine {
@@ -33,37 +58,47 @@ export interface BreakdownLine {
   /** Monto ya formateado; los ajustes llevan signo. */
   amount: string
   isAdjustment: boolean
+  /** Monto en la moneda de la cotización. */
   amountValue: number
 }
 
-function valuePricingLabel(clientValue: number, valueShare: number): string {
-  return `Precio por valor (${valueShare}% de ${formatCurrency(clientValue)}/año)`
+function valuePricingLabel(clientValue: number, valueShare: number, money: Money): string {
+  return `Precio por valor (${valueShare}% de ${money.format(clientValue)}/año)`
 }
 
-/** Líneas del desglose, compartidas por la UI, el PDF y el texto copiable. */
-export function buildBreakdown(result: PriceResult): BreakdownLine[] {
+/**
+ * Líneas del desglose, compartidas por la UI, el PDF y el texto copiable.
+ * Cada línea se convierte como diferencia de totales convertidos, así la
+ * suma coincide con el precio sugerido en cualquier moneda.
+ */
+export function buildBreakdown(result: PriceResult, money: Money = USD_MONEY): BreakdownLine[] {
+  const base = money.toLocal(result.basePrice)
+  const effort = money.toLocal(result.effortPrice)
+  const suggested = money.toLocal(result.suggestedPrice)
+  const signed = (local: number) => `${local > 0 ? '+' : ''}${money.formatLocal(local)}`
+
   const lines: BreakdownLine[] = [
     {
-      label: `${formatHours(result.totalHours)} × ${formatRate(result.baseHourlyRate)}`,
-      amount: formatCurrency(result.basePrice),
+      label: `${formatHours(result.totalHours)} × ${money.formatRate(result.baseHourlyRate)}`,
+      amount: money.formatLocal(base),
       isAdjustment: false,
-      amountValue: result.basePrice,
+      amountValue: base,
     },
     {
       label: `Multiplicador de valor (×${result.valueMultiplier})`,
-      amount: formatSignedCurrency(result.valueAdjustment),
+      amount: signed(effort - base),
       isAdjustment: true,
-      amountValue: result.valueAdjustment,
+      amountValue: effort - base,
     },
   ]
 
   const valueFactor = result.factors.find((f) => f.kind === 'valuePricing')
   if (valueFactor) {
     lines.push({
-      label: valuePricingLabel(valueFactor.clientValue, valueFactor.valueShare),
-      amount: formatSignedCurrency(valueFactor.amount),
+      label: valuePricingLabel(valueFactor.clientValue, valueFactor.valueShare, money),
+      amount: signed(suggested - effort),
       isAdjustment: true,
-      amountValue: valueFactor.amount,
+      amountValue: suggested - effort,
     })
   }
 
@@ -79,40 +114,53 @@ export interface FactorLine {
   direction: 'up' | 'down' | 'neutral'
 }
 
-function factorLabel(factor: PriceFactor): string {
+function factorLabel(factor: PriceFactor, money: Money): string {
   switch (factor.kind) {
     case 'riskBuffer':
       return `Buffer de riesgo (+${factor.bufferPercent}% de horas)`
     case 'lever':
       return `${LEVER_LABEL[factor.lever]} · ${LEVEL_LABEL[factor.level]}`
     case 'valuePricing':
-      return valuePricingLabel(factor.clientValue, factor.valueShare)
+      return valuePricingLabel(factor.clientValue, factor.valueShare, money)
   }
 }
 
 /** Desglose explicativo: qué subió o bajó el precio y en cuánto. */
-export function explainFactors(result: PriceResult): FactorLine[] {
+export function explainFactors(result: PriceResult, money: Money = USD_MONEY): FactorLine[] {
   return result.factors.map((factor) => ({
-    label: factorLabel(factor),
+    label: factorLabel(factor, money),
     percent: formatSignedPercent(factor.percent),
-    amount: formatSignedCurrency(factor.amount),
+    amount: money.formatSigned(factor.amount),
     direction: factor.amount > 0 ? 'up' : factor.amount < 0 ? 'down' : 'neutral',
   }))
 }
 
 /** Nota cuando se indicó valor para el cliente pero no superó al precio por esfuerzo. */
-export function valuePricingNote(result: PriceResult): string | null {
+export function valuePricingNote(result: PriceResult, money: Money = USD_MONEY): string | null {
   if (result.valuePrice === null || result.pricingMethod !== 'effort') return null
-  return `El precio por valor (${formatCurrency(result.valuePrice)}) es menor que el precio por esfuerzo, así que se mantiene ${formatCurrency(result.effortPrice)}.`
+  return `El precio por valor (${money.format(result.valuePrice)}) es menor que el precio por esfuerzo, así que se mantiene ${money.format(result.effortPrice)}.`
 }
 
-export function describeWarning(warning: PriceWarning): string {
+export function describeWarning(warning: PriceWarning, money: Money = USD_MONEY): string {
   switch (warning.kind) {
     case 'priceBelowFloor':
-      return `El precio sugerido (${formatCurrency(warning.price)}) está por debajo de tu piso de rentabilidad (${formatCurrency(warning.floor)}): no cubre tus horas con buffer.`
+      return `El precio sugerido (${money.format(warning.price)}) está por debajo de tu piso de rentabilidad (${money.format(warning.floor)}): no cubre tus horas con buffer.`
     case 'rangeBelowFloor':
-      return `El extremo bajo del rango (${formatCurrency(warning.minPrice)}) queda por debajo de tu piso de rentabilidad. No negocies por debajo de ${formatCurrency(warning.floor)}.`
+      return `El extremo bajo del rango (${money.format(warning.minPrice)}) queda por debajo de tu piso de rentabilidad. No negocies por debajo de ${money.format(warning.floor)}.`
   }
+}
+
+/** "09/12/2026" a partir de "2026-12-09". */
+export function formatRateDate(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-')
+  return y && m && d ? `${d}/${m}/${y}` : isoDate
+}
+
+/** "1 USD = 3.4658 PEN (tipo de cambio del 09/12/2026)", o null en USD. */
+export function describeExchangeRate(money: Money): string | null {
+  if (money.currency === BASE_CURRENCY) return null
+  const rate = money.rate.toLocaleString('en-US', { maximumFractionDigits: 4 })
+  return `1 ${BASE_CURRENCY} = ${rate} ${money.currency}${money.date ? ` (tipo de cambio del ${formatRateDate(money.date)})` : ''}`
 }
 
 /**
@@ -135,9 +183,25 @@ export function negotiationStats(result: PriceResult) {
   }
 }
 
-function packageLines(packages: PackageQuote[]): string[] {
+/** Líneas de impuestos para el cliente (sin el neto del freelancer). */
+export function taxLines(taxes: TaxLines, money: Money): [string, string][] {
+  const lines: [string, string][] = [
+    ['Subtotal', money.formatLocal(taxes.subtotal)],
+    [`${taxes.vatLabel} (${taxes.vatRate}%)`, money.formatLocal(taxes.vat)],
+    ['Total', money.formatLocal(taxes.totalForClient)],
+  ]
+  if (taxes.withholding > 0) {
+    lines.push(
+      [`${taxes.withholdingLabel} (${taxes.withholdingRate}%)`, `-${money.formatLocal(taxes.withholding)}`],
+      ['Neto a pagar', money.formatLocal(taxes.clientPays)],
+    )
+  }
+  return lines
+}
+
+function packageLines(packages: PackageQuote[], money: Money): string[] {
   return packages.flatMap((pkg) => [
-    `${PACKAGE_LABEL[pkg.tier]} — ${formatCurrency(pkg.price)}`,
+    `${PACKAGE_LABEL[pkg.tier]} — ${money.format(pkg.price)}`,
     ...pkg.deliverables.map((d) => `  • ${d}`),
     ``,
   ])
@@ -148,19 +212,24 @@ export function buildProposalText(
   riskBuffer: number,
   result: PriceResult,
   packages: PackageQuote[],
+  money: Money = USD_MONEY,
+  taxes: TaxLines | null = null,
 ): string {
+  const fx = describeExchangeRate(money)
   return [
     `Cotización — ${projectName}`,
     ``,
-    `Precio sugerido: ${formatCurrency(result.suggestedPrice)}`,
-    `Rango: ${formatCurrency(result.minPrice)} — ${formatCurrency(result.maxPrice)}`,
+    `Precio sugerido: ${money.format(result.suggestedPrice)}`,
+    `Rango: ${money.format(result.minPrice)} — ${money.format(result.maxPrice)}`,
+    ...(fx ? [fx] : []),
     ``,
     `Opciones:`,
     ``,
-    ...packageLines(packages),
+    ...packageLines(packages, money),
     `Desglose:`,
-    ...buildBreakdown(result).map((line) => `  • ${line.label}: ${line.amount}`),
+    ...buildBreakdown(result, money).map((line) => `  • ${line.label}: ${line.amount}`),
     ``,
+    ...(taxes ? [`Impuestos (sobre el precio sugerido):`, ...taxLines(taxes, money).map(([l, v]) => `  • ${l}: ${v}`), ``] : []),
     `Horas totales: ${formatHours(result.totalHours)} (incluye +${riskBuffer}% buffer)`,
     `Multiplicador de valor: ×${result.valueMultiplier}`,
     ``,

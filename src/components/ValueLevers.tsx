@@ -1,7 +1,7 @@
 import type { LeverLevel, ValueLevers as ValueLeversType } from '../types'
 import { LEVER_MAX, LEVER_MIN } from '../pricing'
 import { LEVEL_LABEL, LEVERS } from '../data/levers'
-import { formatCurrency } from '../utils/format'
+import { useMoney } from '../currency/MoneyContext'
 import { ClientValueInput } from './ClientValueInput'
 
 interface Props {
@@ -27,6 +27,7 @@ export function ValueLevers({
   previewPrice,
   valueMultiplier,
 }: Props) {
+  const money = useMoney()
   const handleChange = (key: keyof ValueLeversType, value: number) => {
     // El input range (min 1, max 5, step 1) solo produce niveles válidos.
     onChange({ ...levers, [key]: value as LeverLevel })
@@ -99,7 +100,7 @@ export function ValueLevers({
           <div>
             <div className="text-[10px] text-[#888] uppercase tracking-widest mb-2 font-medium">Precio estimado</div>
             <div className="text-3xl sm:text-4xl font-bold text-white tracking-tight">
-              {formatCurrency(previewPrice)}
+              {money.format(previewPrice)}
             </div>
           </div>
           <div className="text-right">

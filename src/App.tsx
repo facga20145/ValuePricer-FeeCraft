@@ -1,10 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import type { CalculatorState, ProjectType, ValueLevers } from './types'
 import { RECOMMENDED_RISK_BUFFER, VALUE_SHARE_DEFAULT } from './pricing'
-import { priceFromState } from './utils/quote'
+import { moneyFromState, priceFromState } from './utils/quote'
 import { defaultPackages } from './data/packages'
-import { formatCurrency } from './utils/format'
+import { DEFAULT_TAX_CONFIG } from './data/taxPresets'
+import { BASE_CURRENCY, type CurrencyCode } from './currency/currencies'
+import { BASE_EXCHANGE_RATE, createMoney, type ExchangeRate } from './currency/money'
+import { MoneyContext } from './currency/MoneyContext'
+import { useExchangeRates } from './currency/useExchangeRates'
+import type { LoadedRates } from './currency/rates'
+import { CurrencySelect } from './components/CurrencySelect'
 import { saveQuote, getHistory, clearHistory, isLatestQuote } from './utils/storage'
 import type { SavedQuote } from './utils/storage'
 import { TopNav } from './components/TopNav'
@@ -27,6 +33,15 @@ const INITIAL_STATE: CalculatorState = {
   clientValue: null,
   valueShare: VALUE_SHARE_DEFAULT,
   packages: defaultPackages(null),
+  exchangeRate: BASE_EXCHANGE_RATE,
+  tax: DEFAULT_TAX_CONFIG,
+}
+
+/** Tipo de cambio actual para una moneda, o null si no está disponible. */
+function currentRate(currency: CurrencyCode, rates: LoadedRates | null): ExchangeRate | null {
+  if (currency === BASE_CURRENCY) return BASE_EXCHANGE_RATE
+  const rate = rates?.snapshot.rates[currency]
+  return rate === undefined ? null : { currency, rate, date: rates!.snapshot.date }
 }
 
 export default function App() {
@@ -35,8 +50,10 @@ export default function App() {
   const [history, setHistory] = useState<SavedQuote[]>(getHistory)
   const [showHistory, setShowHistory] = useState(false)
   const autoAdvanceTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const rates = useExchangeRates()
 
   const result = priceFromState(state)
+  const money = useMemo(() => moneyFromState(state), [state])
   const completedSteps = Array.from({ length: currentStep }, (_, i) => i)
 
   useEffect(() => () => clearTimeout(autoAdvanceTimer.current), [])
@@ -63,14 +80,37 @@ export default function App() {
     setShowHistory(false)
   }
 
+  /**
+   * Cambiar de moneda congela el tipo de cambio de ese momento en la
+   * cotización. El valor para el cliente se convierte a la nueva moneda.
+   */
+  const handleCurrencyChange = (currency: CurrencyCode) => {
+    const next = currentRate(currency, rates)
+    if (!next) return
+    setState((s) => ({
+      ...s,
+      exchangeRate: next,
+      clientValue: s.clientValue === null ? null : Math.round((s.clientValue / s.exchangeRate.rate) * next.rate),
+    }))
+  }
+
+  /** Nueva cotización: conserva moneda e impuestos, con el tipo de cambio actual. */
   const reset = () => {
-    setState(INITIAL_STATE)
+    setState((s) => ({
+      ...INITIAL_STATE,
+      exchangeRate: currentRate(s.exchangeRate.currency, rates) ?? s.exchangeRate,
+      tax: s.tax,
+    }))
     setCurrentStep(0)
   }
 
   return (
+    <MoneyContext.Provider value={money}>
     <div className="min-h-screen bg-[#080808] flex flex-col">
       <TopNav
+        actions={
+          <CurrencySelect value={state.exchangeRate.currency} rates={rates} onChange={handleCurrencyChange} />
+        }
         currentStep={currentStep}
         onStepClick={setCurrentStep}
         completedSteps={completedSteps}
@@ -113,7 +153,7 @@ export default function App() {
                       <div className="text-xs text-[#444]">{quote.date}</div>
                     </div>
                     <div className="text-sm font-semibold text-white">
-                      {formatCurrency(quote.suggestedPrice)}
+                      {createMoney(quote.state.exchangeRate).format(quote.suggestedPrice)}
                     </div>
                   </button>
                 ))}
@@ -175,6 +215,7 @@ export default function App() {
                   isSaved={isLatestQuote(history, state)}
                   onSave={handleSave}
                   onPackagesChange={(packages) => setState((s) => ({ ...s, packages }))}
+                  onTaxChange={(tax) => setState((s) => ({ ...s, tax }))}
                   onPackagesReset={() =>
                     setState((s) => ({ ...s, packages: defaultPackages(s.projectType?.id ?? null) }))
                   }
@@ -249,5 +290,6 @@ export default function App() {
         </div>
       </main>
     </div>
+    </MoneyContext.Provider>
   )
 }

@@ -9,7 +9,7 @@ import {
 } from '../pricing'
 import { PACKAGE_LABEL } from '../data/packages'
 import type { PackageConfig, PackageQuote } from '../types'
-import { formatCurrency } from '../utils/format'
+import { useMoney } from '../currency/MoneyContext'
 
 interface Props {
   configs: PackageConfig[]
@@ -51,6 +51,7 @@ interface CardProps {
 }
 
 function PackageCard({ config, quote, onChange }: CardProps) {
+  const money = useMoney()
   const multiplierId = useId()
   const [draft, setDraft] = useState<string | null>(null)
   const highlighted = config.tier === 'recommended'
@@ -90,7 +91,7 @@ function PackageCard({ config, quote, onChange }: CardProps) {
         )}
       </div>
 
-      <div className="text-3xl font-bold text-white tracking-tight tabular-nums">{formatCurrency(quote.price)}</div>
+      <div className="text-3xl font-bold text-white tracking-tight tabular-nums">{money.format(quote.price)}</div>
 
       <div className="flex items-center gap-1.5 mt-2 mb-4">
         <label htmlFor={multiplierId} className="text-xs text-[#666]">Multiplicador ×</label>
