@@ -75,3 +75,21 @@ input[type="range"]::-moz-range-thumb {
   cursor: pointer;
   border: none;
 }
+
+/* ── Accesibilidad ───────────────────────────── */
+
+/* Foco visible con teclado en todos los controles (gana a outline-none de Tailwind). */
+:focus-visible:not([tabindex="-1"]) {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+input[type="range"]:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px rgba(255,255,255,0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

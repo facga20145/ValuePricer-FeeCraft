@@ -5,7 +5,8 @@ import {
   VALUE_SHARE_RECOMMENDED_MAX,
   VALUE_SHARE_RECOMMENDED_MIN,
 } from '../pricing'
-import { formatCurrency } from '../utils/format'
+import { useMoney } from '../currency/MoneyContext'
+import { useI18n } from '../i18n'
 
 interface Props {
   clientValue: number | null
@@ -24,6 +25,8 @@ export function ClientValueInput({
   onClientValueChange,
   onValueShareChange,
 }: Props) {
+  const money = useMoney()
+  const { t } = useI18n()
   const valueId = useId()
   const shareId = useId()
   const fillPct = ((valueShare - VALUE_SHARE_MIN) / (VALUE_SHARE_MAX - VALUE_SHARE_MIN)) * 100
@@ -38,40 +41,43 @@ export function ClientValueInput({
   return (
     <div className="mt-8 pt-6" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
       <div className="flex justify-between items-baseline mb-3">
-        <label htmlFor={valueId} className="text-sm font-semibold text-[#ccc] tracking-tight">
-          Valor estimado para el cliente
+        <label htmlFor={valueId} className="text-sm font-semibold text-[#ddd] tracking-tight">
+          {t.clientValue.label}
         </label>
-        <span className="text-[10px] text-[#666] uppercase tracking-widest font-medium">opcional</span>
+        <span className="text-[10px] text-[#999] uppercase tracking-widest font-medium">{t.clientValue.optional}</span>
       </div>
-      <p className="text-xs text-[#888] mb-3 font-light">
-        ¿Cuánto gana o ahorra el cliente al año gracias a este proyecto?
+      <p id={`${valueId}-hint`} className="text-xs text-[#999] mb-3 font-light">
+        {t.clientValue.question}
       </p>
 
       <div
         className="flex items-center h-11 rounded-lg px-3 focus-within:border-white/30"
         style={{ background: '#1a1a1a', border: '1px solid rgba(255,255,255,0.08)' }}
       >
-        <span className="text-[#666] text-sm mr-1">$</span>
+        <span className="text-[#999] text-xs mr-2 font-medium" aria-hidden>{money.currency}</span>
         <input
           id={valueId}
           type="text"
           inputMode="numeric"
-          placeholder="Ej.: 50000"
+          placeholder={t.clientValue.placeholder}
+          aria-describedby={`${valueId}-hint`}
           value={clientValue ?? ''}
           onChange={(e) => handleValueChange(e.target.value)}
-          className="flex-1 bg-transparent text-white text-sm outline-none tabular-nums placeholder:text-[#444]"
+          className="flex-1 bg-transparent text-white text-sm outline-none tabular-nums placeholder:text-[#666]"
         />
-        <span className="text-[#666] text-xs ml-2">/año</span>
+        <span className="text-[#999] text-xs ml-2" aria-hidden>{t.clientValue.perYear}</span>
       </div>
 
       {clientValue !== null && (
         <div className="mt-5">
           <div className="flex justify-between items-baseline mb-3">
-            <label htmlFor={shareId} className="text-xs text-[#aaa]">
-              Cobrar el <span className="text-white font-semibold tabular-nums">{valueShare}%</span> de ese valor
+            <label htmlFor={shareId} className="text-xs text-[#bbb]">
+              {t.clientValue.share(valueShare)}
             </label>
-            <span className="text-[10px] uppercase tracking-widest font-medium text-[#777]">
-              {isRecommended ? 'recomendado' : `sugerido ${VALUE_SHARE_RECOMMENDED_MIN}–${VALUE_SHARE_RECOMMENDED_MAX}%`}
+            <span className="text-[10px] uppercase tracking-widest font-medium text-[#999]">
+              {isRecommended
+                ? t.clientValue.recommended
+                : t.clientValue.suggested(VALUE_SHARE_RECOMMENDED_MIN, VALUE_SHARE_RECOMMENDED_MAX)}
             </span>
           </div>
           <input
@@ -81,6 +87,7 @@ export function ClientValueInput({
             max={VALUE_SHARE_MAX}
             step={1}
             value={valueShare}
+            aria-valuetext={`${valueShare}%`}
             onChange={(e) => onValueShareChange(parseInt(e.target.value, 10))}
             style={{
               background: `linear-gradient(to right, rgba(255,255,255,0.8) ${fillPct}%, rgba(255,255,255,0.1) ${fillPct}%)`,
@@ -88,9 +95,8 @@ export function ClientValueInput({
             className="w-full"
           />
           {valuePrice !== null && (
-            <p className="text-xs text-[#888] mt-3 font-light">
-              Precio por valor: <span className="text-[#ddd] font-medium tabular-nums">{formatCurrency(valuePrice)}</span>
-              {' '}— se usa si supera al precio por esfuerzo.
+            <p className="text-xs text-[#999] mt-3 font-light" aria-live="polite">
+              {t.clientValue.valuePrice(money.format(valuePrice))}
             </p>
           )}
         </div>

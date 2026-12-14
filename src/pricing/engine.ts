@@ -5,6 +5,9 @@ import {
   MULTIPLIER_MAX,
   MULTIPLIER_MIN,
   NEGOTIATION_RANGE,
+  PPP_EXPONENT,
+  PPP_FACTOR_MAX,
+  PPP_FACTOR_MIN,
   VALUE_BLEND_STRATEGY,
   VALUE_BLEND_WEIGHT,
   type ValueBlendStrategy,
@@ -69,6 +72,16 @@ export function computeNegotiationRange(suggestedPrice: number) {
   }
 }
 
+/**
+ * Factor por país del cliente, suavizado y acotado:
+ * clamp(nivel ^ 0.5, ×0.6, ×1.4), redondeado a 2 decimales.
+ * Ej.: Perú (0.515) → ×0.72; Suiza (1.12) → ×1.06; India (0.23) → ×0.6.
+ */
+export function computePppFactor(priceLevel: number | null | undefined): number {
+  if (priceLevel == null || !(priceLevel > 0)) return 1
+  return clamp(round2(priceLevel ** PPP_EXPONENT), PPP_FACTOR_MIN, PPP_FACTOR_MAX)
+}
+
 /** Precio por valor: un % del valor anual que el proyecto genera para el cliente. */
 export function computeValuePrice(clientValue: number | null | undefined, valueShare: number): number | null {
   if (clientValue == null || clientValue <= 0) return null
@@ -106,12 +119,16 @@ export function calculatePrice(input: unknown, options: CalculateOptions = {}): 
 }
 
 function computePrice(input: ParsedPricingInput, strategy?: ValueBlendStrategy): PriceResult {
-  const { baseHourlyRate, estimatedHours, riskBuffer, valueLevers, clientValue, valueShare } = input
+  const { baseHourlyRate, estimatedHours, riskBuffer, valueLevers, clientValue, valueShare, priceLevel } = input
 
   const totalHours = computeTotalHours(estimatedHours, riskBuffer)
   const basePrice = Math.round(totalHours * baseHourlyRate)
   const valueMultiplier = computeValueMultiplier(valueLevers)
-  const effortPrice = Math.round(basePrice * valueMultiplier)
+  const leveredPrice = Math.round(basePrice * valueMultiplier)
+  // El ajuste por país solo toca el precio por esfuerzo: el precio por valor
+  // ya está en la economía del cliente y el piso son tus costos.
+  const locationFactor = computePppFactor(priceLevel)
+  const effortPrice = Math.round(leveredPrice * locationFactor)
 
   const valuePrice = computeValuePrice(clientValue, valueShare)
   const { price: suggestedPrice, method: pricingMethod } = blendPrices(effortPrice, valuePrice, strategy)
@@ -124,7 +141,9 @@ function computePrice(input: ParsedPricingInput, strategy?: ValueBlendStrategy):
     baseHourlyRate,
     basePrice,
     valueMultiplier,
-    valueAdjustment: effortPrice - basePrice,
+    valueAdjustment: leveredPrice - basePrice,
+    locationFactor,
+    locationAdjustment: effortPrice - leveredPrice,
     effortPrice,
     valuePrice,
     pricingMethod,
@@ -132,14 +151,15 @@ function computePrice(input: ParsedPricingInput, strategy?: ValueBlendStrategy):
     minPrice,
     maxPrice,
     profitabilityFloor,
-    factors: buildFactors(input, basePrice, effortPrice, suggestedPrice),
+    factors: buildFactors(input, basePrice, leveredPrice, effortPrice, suggestedPrice),
     warnings: buildWarnings(profitabilityFloor, suggestedPrice, minPrice),
   }
 }
 
 function buildFactors(
-  { baseHourlyRate, estimatedHours, riskBuffer, valueLevers, clientValue, valueShare }: ParsedPricingInput,
+  { baseHourlyRate, estimatedHours, riskBuffer, valueLevers, clientValue, valueShare, priceLevel }: ParsedPricingInput,
   basePrice: number,
+  leveredPrice: number,
   effortPrice: number,
   suggestedPrice: number,
 ): PriceFactor[] {
@@ -165,12 +185,23 @@ function buildFactors(
   // Los montos redondeados deben sumar exactamente el ajuste del multiplicador
   // (que además usa el multiplicador redondeado a 2 decimales): la diferencia
   // de redondeo se asigna a la palanca de mayor peso en el resultado.
-  const residual = effortPrice - basePrice - leverFactors.reduce((sum, f) => sum + f.amount, 0)
+  const residual = leveredPrice - basePrice - leverFactors.reduce((sum, f) => sum + f.amount, 0)
   if (residual !== 0) {
     const largest = leverFactors.reduce((a, b) => (Math.abs(b.amount) > Math.abs(a.amount) ? b : a))
     largest.amount += residual
   }
   factors.push(...leverFactors)
+
+  if (priceLevel != null && effortPrice !== leveredPrice) {
+    const factor = computePppFactor(priceLevel)
+    factors.push({
+      kind: 'location',
+      priceLevel,
+      factor,
+      percent: (factor - 1) * 100,
+      amount: effortPrice - leveredPrice,
+    })
+  }
 
   if (suggestedPrice !== effortPrice && clientValue) {
     const amount = suggestedPrice - effortPrice
