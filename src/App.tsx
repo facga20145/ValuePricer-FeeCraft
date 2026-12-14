@@ -19,6 +19,9 @@ import { ProjectTypeSelector } from './components/ProjectTypeSelector'
 import { HoursEstimator } from './components/HoursEstimator'
 import { ValueLevers as ValueLeversComponent } from './components/ValueLevers'
 import { PriceSummary } from './components/PriceSummary'
+import { PppSection } from './components/PppSection'
+import { DEFAULT_PPP_CONFIG } from './ppp/priceLevels'
+import { usePriceLevels } from './ppp/usePriceLevels'
 
 const INITIAL_STATE: CalculatorState = {
   projectType: null,
@@ -35,6 +38,7 @@ const INITIAL_STATE: CalculatorState = {
   packages: defaultPackages(null),
   exchangeRate: BASE_EXCHANGE_RATE,
   tax: DEFAULT_TAX_CONFIG,
+  ppp: DEFAULT_PPP_CONFIG,
 }
 
 /** Tipo de cambio actual para una moneda, o null si no está disponible. */
@@ -51,6 +55,7 @@ export default function App() {
   const [showHistory, setShowHistory] = useState(false)
   const autoAdvanceTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const rates = useExchangeRates()
+  const priceLevels = usePriceLevels(state.ppp.enabled)
 
   const result = priceFromState(state)
   const money = useMemo(() => moneyFromState(state), [state])
@@ -94,12 +99,28 @@ export default function App() {
     }))
   }
 
-  /** Nueva cotización: conserva moneda e impuestos, con el tipo de cambio actual. */
+  /**
+   * Elegir país congela su nivel de precios en la cotización: primero el
+   * dato incluido en la app y, si la API responde, el más reciente.
+   */
+  const handlePppCountryChange = async (country: string) => {
+    const bundled = priceLevels.table?.levels[country]
+    if (bundled) {
+      setState((s) => ({ ...s, ppp: { ...s.ppp, country, priceLevel: bundled.level, year: bundled.year } }))
+    }
+    // load devuelve null si mientras tanto se eligió otro país.
+    const loaded = await priceLevels.load(country)
+    if (!loaded) return
+    setState((s) => ({ ...s, ppp: { ...s.ppp, country, priceLevel: loaded.level, year: loaded.year } }))
+  }
+
+  /** Nueva cotización: conserva moneda, impuestos y país, con el tipo de cambio actual. */
   const reset = () => {
     setState((s) => ({
       ...INITIAL_STATE,
       exchangeRate: currentRate(s.exchangeRate.currency, rates) ?? s.exchangeRate,
       tax: s.tax,
+      ppp: s.ppp,
     }))
     setCurrentStep(0)
   }
@@ -205,7 +226,15 @@ export default function App() {
                   onValueShareChange={(valueShare) => setState((s) => ({ ...s, valueShare }))}
                   previewPrice={result?.suggestedPrice}
                   valueMultiplier={result?.valueMultiplier}
-                />
+                >
+                  <PppSection
+                    ppp={state.ppp}
+                    table={priceLevels.table}
+                    status={priceLevels.status}
+                    onToggle={(enabled) => setState((s) => ({ ...s, ppp: { ...s.ppp, enabled } }))}
+                    onCountryChange={handlePppCountryChange}
+                  />
+                </ValueLeversComponent>
               )}
               {currentStep === 3 && result && state.projectType && (
                 <PriceSummary

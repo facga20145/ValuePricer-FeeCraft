@@ -12,6 +12,7 @@ import {
   explainFactors,
   negotiationStats,
   packagesFromState,
+  pppCountry,
   taxesFromState,
   valuePricingNote,
 } from '../utils/quote'
@@ -45,9 +46,10 @@ export function PriceSummary({
   const taxes = taxesFromState(state, result, money)
   const fxNote = describeExchangeRate(money)
   const { suggestedPrice, minPrice, maxPrice, valueMultiplier, totalHours, profitabilityFloor, warnings } = result
-  const breakdown = buildBreakdown(result, money)
+  const country = pppCountry(state)
+  const breakdown = buildBreakdown(result, money, country)
   const packages = packagesFromState(state, result)
-  const factors = explainFactors(result, money)
+  const factors = explainFactors(result, money, country)
   const note = valuePricingNote(result, money)
   const { positionPercent: rangePercent, floorPositionPercent, marginProtected } = negotiationStats(result)
   const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle')
@@ -60,7 +62,7 @@ export function PriceSummary({
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(
-        buildProposalText(projectName, state.riskBuffer, result, packages, money, taxes),
+        buildProposalText(projectName, state.riskBuffer, result, packages, { money, taxes, country }),
       )
       setCopyStatus('copied')
     } catch {

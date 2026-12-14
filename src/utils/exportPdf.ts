@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf'
 import type { CalculatorState, PackageQuote, PriceResult } from '../types'
 import { PACKAGE_LABEL } from '../data/packages'
 import { formatHours } from './format'
-import { buildBreakdown, describeExchangeRate, taxLines, type TaxLines } from './quote'
+import { buildBreakdown, describeExchangeRate, pppCountry, taxLines, type TaxLines } from './quote'
 import { USD_MONEY, type Money } from '../currency/money'
 
 const PAGE_TOP = 25
@@ -29,7 +29,7 @@ export function exportToPdf(
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
   const { estimatedHours, riskBuffer, valueLevers } = state
   const { suggestedPrice, minPrice, maxPrice, basePrice, valueMultiplier, totalHours, baseHourlyRate } = result
-  const breakdown = buildBreakdown(result, money)
+  const breakdown = buildBreakdown(result, money, pppCountry(state))
   const date = new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })
 
   let y = 0

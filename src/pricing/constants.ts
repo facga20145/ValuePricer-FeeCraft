@@ -66,3 +66,12 @@ export const PACKAGE_DELIVERABLE_MAX_LENGTH = 200
 export type ValueBlendStrategy = 'max' | 'weighted'
 export const VALUE_BLEND_STRATEGY: ValueBlendStrategy = 'max'
 export const VALUE_BLEND_WEIGHT = 0.5
+
+/**
+ * Ajuste por país del cliente (PPP). factor = clamp(nivel ^ EXPONENTE, MIN, MAX),
+ * donde nivel = precios del país / precios de EE. UU. (EE. UU. = 1).
+ * El exponente 0.5 recorre la mitad de la brecha en escala logarítmica.
+ */
+export const PPP_EXPONENT = 0.5
+export const PPP_FACTOR_MIN = 0.6
+export const PPP_FACTOR_MAX = 1.4

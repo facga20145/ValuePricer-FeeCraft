@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { LeverLevel, ValueLevers as ValueLeversType } from '../types'
 import { LEVER_MAX, LEVER_MIN } from '../pricing'
 import { LEVEL_LABEL, LEVERS } from '../data/levers'
@@ -14,6 +15,8 @@ interface Props {
   onValueShareChange: (share: number) => void
   previewPrice?: number
   valueMultiplier?: number
+  /** Controles extra antes del precio estimado (ajuste por país). */
+  children?: ReactNode
 }
 
 export function ValueLevers({
@@ -26,6 +29,7 @@ export function ValueLevers({
   onValueShareChange,
   previewPrice,
   valueMultiplier,
+  children,
 }: Props) {
   const money = useMoney()
   const handleChange = (key: keyof ValueLeversType, value: number) => {
@@ -91,6 +95,8 @@ export function ValueLevers({
         onClientValueChange={onClientValueChange}
         onValueShareChange={onValueShareChange}
       />
+
+      {children}
 
       {previewPrice !== undefined && valueMultiplier !== undefined && (
         <div

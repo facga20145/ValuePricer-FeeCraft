@@ -4,9 +4,11 @@ import {
   LEVER_LEVELS,
   MULTIPLIER_MAX,
   MULTIPLIER_MIN,
+  PPP_FACTOR_MAX,
+  PPP_FACTOR_MIN,
   RISK_BUFFER_OPTIONS,
 } from './constants'
-import { calculatePrice, computeTotalHours, computeValueMultiplier } from './engine'
+import { calculatePrice, computePppFactor, computeTotalHours, computeValueMultiplier } from './engine'
 import type { PricingInput, ValueLevers } from './types'
 
 /** Copia literal de src/utils/calculator.ts antes del refactor (referencia). */
@@ -370,5 +372,81 @@ describe('desglose explicativo', () => {
   it('no agrega el precio por valor si no cambió el precio', () => {
     const r = calculatePrice(input({ clientValue: 10000 }))!
     expect(r.factors.some((f) => f.kind === 'valuePricing')).toBe(false)
+  })
+})
+
+describe('ajuste por país (PPP)', () => {
+  it.each([
+    [1, 1],
+    [0.515, 0.72], // Perú
+    [0.537, 0.73], // México
+    [0.645, 0.8], // España
+    [0.378, 0.61], // Colombia
+    [1.12, 1.06], // Suiza
+    [0.23, PPP_FACTOR_MIN], // India: tope inferior
+    [2.5, PPP_FACTOR_MAX], // tope superior
+  ])('nivel %f → factor ×%f', (level, factor) => {
+    expect(computePppFactor(level)).toBe(factor)
+  })
+
+  it('sin nivel de precios el factor es 1', () => {
+    expect(computePppFactor(undefined)).toBe(1)
+    expect(computePppFactor(null)).toBe(1)
+  })
+
+  it('sin país no cambia ningún número', () => {
+    const r = calculatePrice(input())!
+    expect(r).toMatchObject({ locationFactor: 1, locationAdjustment: 0, effortPrice: 3007 })
+    expect(r.factors.some((f) => f.kind === 'location')).toBe(false)
+  })
+
+  it('se aplica después del multiplicador: Perú baja $3,007 a $2,165', () => {
+    const r = calculatePrice(input({ priceLevel: 0.515 }))!
+    expect(r).toMatchObject({
+      basePrice: 1680,
+      valueAdjustment: 1327,
+      locationFactor: 0.72,
+      locationAdjustment: 2165 - 3007,
+      effortPrice: 2165,
+      suggestedPrice: 2165,
+      minPrice: 1840,
+      maxPrice: 2490,
+    })
+    expect(r.factors.find((f) => f.kind === 'location')).toEqual({
+      kind: 'location',
+      priceLevel: 0.515,
+      factor: 0.72,
+      percent: (0.72 - 1) * 100,
+      amount: 2165 - 3007,
+    })
+  })
+
+  it('el piso de rentabilidad no se ajusta y avisa si el país lo deja por debajo', () => {
+    const r = calculatePrice(input({ priceLevel: 0.23, valueLevers: levers(1, 1, 1, 1) }))!
+    expect(r.profitabilityFloor).toBe(1680)
+    expect(r.warnings).toEqual([{ kind: 'priceBelowFloor', floor: 1680, price: r.suggestedPrice }])
+  })
+
+  it('no ajusta el precio por valor', () => {
+    const r = calculatePrice(input({ priceLevel: 0.515, clientValue: 50000 }))!
+    expect(r.valuePrice).toBe(7500)
+    expect(r.suggestedPrice).toBe(7500)
+    expect(r.factors.map((f) => f.kind).slice(-2)).toEqual(['location', 'valuePricing'])
+  })
+
+  it('los factores suman exactamente el precio sugerido', () => {
+    for (const priceLevel of [0.23, 0.515, 0.8, 1.12]) {
+      for (const valueLevers of [levers(1, 1, 1, 1), DEFAULT_LEVERS, levers(5, 5, 5, 5)]) {
+        const r = calculatePrice(input({ priceLevel, valueLevers, clientValue: 20000 }))!
+        const withoutBuffer = Math.round(48 / 1.2 * 35)
+        const sum = r.factors.reduce((acc, f) => acc + f.amount, withoutBuffer)
+        expect(sum).toBe(r.suggestedPrice)
+      }
+    }
+  })
+
+  it('rechaza niveles de precios no positivos', () => {
+    expect(calculatePrice(input({ priceLevel: 0 }))).toBeNull()
+    expect(calculatePrice(input({ priceLevel: -1 }))).toBeNull()
   })
 })

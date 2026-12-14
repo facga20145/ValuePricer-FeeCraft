@@ -1,5 +1,6 @@
 import type { PackageConfig, TaxConfig, ValueLevers } from '../pricing'
 import type { ExchangeRate } from '../currency/money'
+import type { PppConfig } from '../ppp/priceLevels'
 
 export type {
   LeverKey,
@@ -37,4 +38,6 @@ export interface CalculatorState {
   /** Moneda de la cotización y tipo de cambio congelado al elegirla. */
   exchangeRate: ExchangeRate
   tax: TaxConfig
+  /** Ajuste por país del cliente (PPP). */
+  ppp: PppConfig
 }

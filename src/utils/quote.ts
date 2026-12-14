@@ -4,6 +4,7 @@ import { PACKAGE_LABEL } from '../data/packages'
 import { taxPreset } from '../data/taxPresets'
 import { createMoney, USD_MONEY, type Money } from '../currency/money'
 import { BASE_CURRENCY } from '../currency/currencies'
+import { countryName } from '../ppp/countries'
 import type { CalculatorState, PackageQuote, PriceFactor, PriceResult, PriceWarning } from '../types'
 import { formatHours, formatSignedPercent } from './format'
 
@@ -25,7 +26,13 @@ export function priceFromState(state: CalculatorState): PriceResult | null {
     valueLevers: state.valueLevers,
     clientValue: state.clientValue === null ? null : state.clientValue / state.exchangeRate.rate,
     valueShare: state.valueShare,
+    priceLevel: state.ppp.enabled ? state.ppp.priceLevel : undefined,
   })
+}
+
+/** País del ajuste PPP, o null si no se ajusta. */
+export function pppCountry(state: CalculatorState): string | null {
+  return state.ppp.enabled ? state.ppp.country : null
 }
 
 /** Los tres paquetes con su precio (USD), a partir del precio sugerido. */
@@ -62,6 +69,10 @@ export interface BreakdownLine {
   amountValue: number
 }
 
+function locationLabel(factor: number, country: string | null): string {
+  return `Ajuste por país${country ? ` (${countryName(country)})` : ''} ×${factor}`
+}
+
 function valuePricingLabel(clientValue: number, valueShare: number, money: Money): string {
   return `Precio por valor (${valueShare}% de ${money.format(clientValue)}/año)`
 }
@@ -71,8 +82,13 @@ function valuePricingLabel(clientValue: number, valueShare: number, money: Money
  * Cada línea se convierte como diferencia de totales convertidos, así la
  * suma coincide con el precio sugerido en cualquier moneda.
  */
-export function buildBreakdown(result: PriceResult, money: Money = USD_MONEY): BreakdownLine[] {
+export function buildBreakdown(
+  result: PriceResult,
+  money: Money = USD_MONEY,
+  country: string | null = null,
+): BreakdownLine[] {
   const base = money.toLocal(result.basePrice)
+  const levered = money.toLocal(result.basePrice + result.valueAdjustment)
   const effort = money.toLocal(result.effortPrice)
   const suggested = money.toLocal(result.suggestedPrice)
   const signed = (local: number) => `${local > 0 ? '+' : ''}${money.formatLocal(local)}`
@@ -86,11 +102,20 @@ export function buildBreakdown(result: PriceResult, money: Money = USD_MONEY): B
     },
     {
       label: `Multiplicador de valor (×${result.valueMultiplier})`,
-      amount: signed(effort - base),
+      amount: signed(levered - base),
       isAdjustment: true,
-      amountValue: effort - base,
+      amountValue: levered - base,
     },
   ]
+
+  if (result.locationAdjustment !== 0) {
+    lines.push({
+      label: locationLabel(result.locationFactor, country),
+      amount: signed(effort - levered),
+      isAdjustment: true,
+      amountValue: effort - levered,
+    })
+  }
 
   const valueFactor = result.factors.find((f) => f.kind === 'valuePricing')
   if (valueFactor) {
@@ -114,21 +139,27 @@ export interface FactorLine {
   direction: 'up' | 'down' | 'neutral'
 }
 
-function factorLabel(factor: PriceFactor, money: Money): string {
+function factorLabel(factor: PriceFactor, money: Money, country: string | null): string {
   switch (factor.kind) {
     case 'riskBuffer':
       return `Buffer de riesgo (+${factor.bufferPercent}% de horas)`
     case 'lever':
       return `${LEVER_LABEL[factor.lever]} · ${LEVEL_LABEL[factor.level]}`
+    case 'location':
+      return `${locationLabel(factor.factor, country)} · precios al ${Math.round(factor.priceLevel * 100)}% de EE. UU.`
     case 'valuePricing':
       return valuePricingLabel(factor.clientValue, factor.valueShare, money)
   }
 }
 
 /** Desglose explicativo: qué subió o bajó el precio y en cuánto. */
-export function explainFactors(result: PriceResult, money: Money = USD_MONEY): FactorLine[] {
+export function explainFactors(
+  result: PriceResult,
+  money: Money = USD_MONEY,
+  country: string | null = null,
+): FactorLine[] {
   return result.factors.map((factor) => ({
-    label: factorLabel(factor, money),
+    label: factorLabel(factor, money, country),
     percent: formatSignedPercent(factor.percent),
     amount: money.formatSigned(factor.amount),
     direction: factor.amount > 0 ? 'up' : factor.amount < 0 ? 'down' : 'neutral',
@@ -207,13 +238,19 @@ function packageLines(packages: PackageQuote[], money: Money): string[] {
   ])
 }
 
+export interface ProposalOptions {
+  money?: Money
+  taxes?: TaxLines | null
+  /** País del ajuste PPP, o null. */
+  country?: string | null
+}
+
 export function buildProposalText(
   projectName: string,
   riskBuffer: number,
   result: PriceResult,
   packages: PackageQuote[],
-  money: Money = USD_MONEY,
-  taxes: TaxLines | null = null,
+  { money = USD_MONEY, taxes = null, country = null }: ProposalOptions = {},
 ): string {
   const fx = describeExchangeRate(money)
   return [
@@ -227,7 +264,7 @@ export function buildProposalText(
     ``,
     ...packageLines(packages, money),
     `Desglose:`,
-    ...buildBreakdown(result, money).map((line) => `  • ${line.label}: ${line.amount}`),
+    ...buildBreakdown(result, money, country).map((line) => `  • ${line.label}: ${line.amount}`),
     ``,
     ...(taxes ? [`Impuestos (sobre el precio sugerido):`, ...taxLines(taxes, money).map(([l, v]) => `  • ${l}: ${v}`), ``] : []),
     `Horas totales: ${formatHours(result.totalHours)} (incluye +${riskBuffer}% buffer)`,

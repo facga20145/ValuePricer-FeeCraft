@@ -27,6 +27,9 @@ export const clientValueSchema = z.number().nonnegative().finite().nullable()
 
 export const valueShareSchema = z.number().min(VALUE_SHARE_MIN).max(VALUE_SHARE_MAX)
 
+/** Nivel de precios de un país respecto de EE. UU. (PPP / tipo de cambio). */
+export const priceLevelSchema = z.number().positive().finite()
+
 export const packageTierSchema = z.enum(PACKAGE_TIERS)
 
 export const packageConfigSchema = z.object({
@@ -50,4 +53,6 @@ export const pricingInputSchema = z.object({
   valueLevers: valueLeversSchema,
   clientValue: clientValueSchema.optional(),
   valueShare: valueShareSchema.default(VALUE_SHARE_DEFAULT),
+  /** Nivel de precios del país del cliente (EE. UU. = 1). Omitido = sin ajuste. */
+  priceLevel: priceLevelSchema.optional(),
 })

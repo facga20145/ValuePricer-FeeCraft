@@ -4,6 +4,7 @@ import { defaultPackages } from '../data/packages'
 import type { CalculatorState } from '../types'
 import { BASE_EXCHANGE_RATE } from '../currency/money'
 import { DEFAULT_TAX_CONFIG } from '../data/taxPresets'
+import { DEFAULT_PPP_CONFIG } from '../ppp/priceLevels'
 import { clearHistory, getHistory, isLatestQuote, QUOTE_VERSION, saveQuote } from './storage'
 
 const KEY = 'feecraft_history'
@@ -32,6 +33,7 @@ const state = (hours = 40): CalculatorState => ({
   packages: defaultPackages('landing'),
   exchangeRate: BASE_EXCHANGE_RATE,
   tax: DEFAULT_TAX_CONFIG,
+  ppp: DEFAULT_PPP_CONFIG,
 })
 
 /** Estado tal como lo guardaba la v1 (sin clientValue, valueShare ni paquetes). */
@@ -42,6 +44,7 @@ const v1State = (hours = 40) => {
   delete s.packages
   delete s.exchangeRate
   delete s.tax
+  delete s.ppp
   return s
 }
 
@@ -111,19 +114,24 @@ describe('historial', () => {
     expect(getHistory()[0].state).toMatchObject({ clientValue: 50000, valueShare: 20 })
   })
 
-  it('lee una mezcla de v1, v2 y v3 manteniendo el orden', () => {
+  it('lee una mezcla de v1, v2, v3 y v4 manteniendo el orden', () => {
     const v2State: Partial<CalculatorState> = state(15)
     delete v2State.exchangeRate
     delete v2State.tax
+    delete v2State.ppp
+    const v3State: Partial<CalculatorState> = { ...state(10), tax: { ...DEFAULT_TAX_CONFIG, enabled: true } }
+    delete v3State.ppp
     localStorage.setItem(
       KEY,
       JSON.stringify([
-        { ...meta, id: 'v3', version: 3, state: state(10) },
+        { ...meta, id: 'v4', version: 4, state: state(5) },
+        { ...meta, id: 'v3', version: 3, state: v3State },
         { ...meta, id: 'v2', version: 2, state: v2State },
         { ...meta, id: 'v1', state: v1State(20) },
       ]),
     )
     expect(getHistory().map((q) => [q.id, q.version, q.state.estimatedHours])).toEqual([
+      ['v4', QUOTE_VERSION, 5],
       ['v3', QUOTE_VERSION, 10],
       ['v2', QUOTE_VERSION, 15],
       ['v1', QUOTE_VERSION, 20],
@@ -137,6 +145,23 @@ describe('historial', () => {
     expect(localStorage.getItem(KEY)).toBe(raw)
     saveQuote(state(41), 1)
     expect(JSON.parse(localStorage.getItem(KEY)!).map((q: { version: number }) => q.version)).toEqual([QUOTE_VERSION, QUOTE_VERSION])
+  })
+
+  it('las cotizaciones v3 se migran sin ajuste por país y conservan moneda e impuestos', () => {
+    const v3State: Partial<CalculatorState> = {
+      ...state(),
+      exchangeRate: { currency: 'PEN', rate: 3.47, date: '2026-12-14' },
+      tax: { ...DEFAULT_TAX_CONFIG, enabled: true },
+    }
+    delete v3State.ppp
+    localStorage.setItem(KEY, JSON.stringify([{ ...meta, version: 3, state: v3State }]))
+    expect(getHistory()[0].state).toEqual({ ...v3State, ppp: DEFAULT_PPP_CONFIG })
+  })
+
+  it('guarda el ajuste por país con su dato congelado', () => {
+    const ppp = { enabled: true, country: 'PE', priceLevel: 0.515, year: 2025 }
+    saveQuote({ ...state(), ppp }, 2165)
+    expect(getHistory()[0].state.ppp).toEqual(ppp)
   })
 
   it('descarta versiones desconocidas (futuras)', () => {
@@ -157,6 +182,7 @@ describe('historial', () => {
       packages: s.packages,
       tax: s.tax,
       exchangeRate: s.exchangeRate,
+      ppp: s.ppp,
     }
     expect(isLatestQuote(history, reordered)).toBe(true)
   })
