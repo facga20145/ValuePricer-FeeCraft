@@ -63,14 +63,18 @@ function pick(rates: Record<string, number>, currencies: readonly CurrencyCode[]
 
 const rateMap = z.record(z.string(), z.number())
 
-/** Frankfurter (BCE): solo tiene USD, EUR y MXN de nuestras monedas. */
+/**
+ * Frankfurter (BCE): solo tiene USD, EUR y MXN de nuestras monedas.
+ * Se usa api.frankfurter.dev: api.frankfurter.app redirige (301) sin
+ * cabeceras CORS y el navegador bloquea la respuesta.
+ */
 export const frankfurter: Provider = {
   name: 'Frankfurter (BCE)',
   currencies: ['EUR', 'MXN'],
   async fetch(fetchFn) {
     const data = z
       .object({ date: z.string(), rates: rateMap })
-      .parse(await getJson(fetchFn, 'https://api.frankfurter.app/latest?from=USD&to=EUR,MXN'))
+      .parse(await getJson(fetchFn, 'https://api.frankfurter.dev/v1/latest?from=USD&to=EUR,MXN'))
     return { rates: pick(data.rates, this.currencies), date: data.date, source: this.name }
   },
 }

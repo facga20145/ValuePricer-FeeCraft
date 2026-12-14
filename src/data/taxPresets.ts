@@ -2,10 +2,10 @@ import type { CurrencyCode } from '../currency/currencies'
 import type { TaxConfig } from '../pricing/taxes'
 
 export interface TaxPreset {
+  /** Código ISO del país, u OTHER. Los nombres están en src/i18n. */
   id: string
-  label: string
+  /** Sigla del impuesto al consumo (no se traduce). */
   vatLabel: string
-  withholdingLabel: string
   vatRate: number
   withholdingRate: number
   currency: CurrencyCode
@@ -16,13 +16,13 @@ export interface TaxPreset {
  * según su régimen. Todos son editables en la UI.
  */
 export const TAX_PRESETS: TaxPreset[] = [
-  { id: 'PE', label: 'Perú', vatLabel: 'IGV', withholdingLabel: 'Retención 4ta categoría', vatRate: 18, withholdingRate: 8, currency: 'PEN' },
-  { id: 'MX', label: 'México', vatLabel: 'IVA', withholdingLabel: 'Retención ISR', vatRate: 16, withholdingRate: 10, currency: 'MXN' },
-  { id: 'CO', label: 'Colombia', vatLabel: 'IVA', withholdingLabel: 'Retención en la fuente', vatRate: 19, withholdingRate: 11, currency: 'COP' },
-  { id: 'AR', label: 'Argentina', vatLabel: 'IVA', withholdingLabel: 'Retención', vatRate: 21, withholdingRate: 0, currency: 'ARS' },
-  { id: 'CL', label: 'Chile', vatLabel: 'IVA', withholdingLabel: 'Retención boleta de honorarios', vatRate: 0, withholdingRate: 15.25, currency: 'CLP' },
-  { id: 'ES', label: 'España', vatLabel: 'IVA', withholdingLabel: 'Retención IRPF', vatRate: 21, withholdingRate: 15, currency: 'EUR' },
-  { id: 'OTHER', label: 'Otro', vatLabel: 'IVA', withholdingLabel: 'Retención', vatRate: 0, withholdingRate: 0, currency: 'USD' },
+  { id: 'PE', vatLabel: 'IGV', vatRate: 18, withholdingRate: 8, currency: 'PEN' },
+  { id: 'MX', vatLabel: 'IVA', vatRate: 16, withholdingRate: 10, currency: 'MXN' },
+  { id: 'CO', vatLabel: 'IVA', vatRate: 19, withholdingRate: 11, currency: 'COP' },
+  { id: 'AR', vatLabel: 'IVA', vatRate: 21, withholdingRate: 0, currency: 'ARS' },
+  { id: 'CL', vatLabel: 'IVA', vatRate: 0, withholdingRate: 15.25, currency: 'CLP' },
+  { id: 'ES', vatLabel: 'IVA', vatRate: 21, withholdingRate: 15, currency: 'EUR' },
+  { id: 'OTHER', vatLabel: 'IVA', vatRate: 0, withholdingRate: 0, currency: 'USD' },
 ]
 
 export const DEFAULT_TAX_PRESET = TAX_PRESETS[0]

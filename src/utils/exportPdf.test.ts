@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PROJECT_TYPES } from '../data/projectTypes'
+import { en } from '../i18n'
 import { pdfFileName } from './exportPdf'
 
 describe('pdfFileName', () => {
@@ -17,5 +18,9 @@ describe('pdfFileName', () => {
   it('maneja nombres vacíos o solo con símbolos', () => {
     expect(pdfFileName('')).toBe('cotizacion.pdf')
     expect(pdfFileName(' / ')).toBe('cotizacion.pdf')
+  })
+
+  it('usa el nombre del idioma', () => {
+    expect(pdfFileName('Mobile App', en)).toBe('quote-mobile-app.pdf')
   })
 })

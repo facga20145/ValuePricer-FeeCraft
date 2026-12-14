@@ -16,7 +16,7 @@ const NOW = Date.UTC(2026, 11, 10, 12)
 const HOUR = 60 * 60 * 1000
 
 const RESPONSES: Record<string, unknown> = {
-  'api.frankfurter.app': { amount: 1, base: 'USD', date: '2026-12-09', rates: { EUR: 0.91912, MXN: 19.796 } },
+  'api.frankfurter.dev': { amount: 1, base: 'USD', date: '2026-12-09', rates: { EUR: 0.91912, MXN: 19.796 } },
   'open.er-api.com': {
     result: 'success',
     time_last_update_unix: Date.UTC(2026, 11, 10) / 1000,
@@ -97,20 +97,20 @@ describe('fetchRates', () => {
   })
 
   it('si Frankfurter falla, EUR/MXN salen del siguiente proveedor', async () => {
-    const snapshot = await fetchRates(fakeFetch(['api.frankfurter.app']), NOW)
+    const snapshot = await fetchRates(fakeFetch(['api.frankfurter.dev']), NOW)
     expect(snapshot.rates.EUR).toBe(0.919)
     expect(snapshot.sources).toEqual(['ExchangeRate-API'])
   })
 
   it('si fallan los dos primeros, usa currency-api', async () => {
-    const snapshot = await fetchRates(fakeFetch(['api.frankfurter.app', 'open.er-api.com']), NOW)
+    const snapshot = await fetchRates(fakeFetch(['api.frankfurter.dev', 'open.er-api.com']), NOW)
     expect(snapshot.rates.PEN).toBe(3.4)
     expect(snapshot.date).toBe('2026-12-08')
   })
 
   it('lanza error si ningún proveedor responde', async () => {
     await expect(
-      fetchRates(fakeFetch(['api.frankfurter.app', 'open.er-api.com', 'cdn.jsdelivr.net']), NOW),
+      fetchRates(fakeFetch(['api.frankfurter.dev', 'open.er-api.com', 'cdn.jsdelivr.net']), NOW),
     ).rejects.toThrow()
   })
 })
@@ -142,7 +142,7 @@ describe('loadRates (caché de 12 h)', () => {
 
   it('si la API falla usa la caché vencida y la marca "stale"', async () => {
     const cached = cachedSnapshot(NOW - 48 * HOUR)
-    const down = fakeFetch(['api.frankfurter.app', 'open.er-api.com', 'cdn.jsdelivr.net'])
+    const down = fakeFetch(['api.frankfurter.dev', 'open.er-api.com', 'cdn.jsdelivr.net'])
     expect(await loadRates({ fetchFn: down, storage: withCache(cached), now: NOW })).toEqual({
       snapshot: cached,
       status: 'stale',
@@ -150,7 +150,7 @@ describe('loadRates (caché de 12 h)', () => {
   })
 
   it('sin red ni caché usa los valores incluidos en la app', async () => {
-    const down = fakeFetch(['api.frankfurter.app', 'open.er-api.com', 'cdn.jsdelivr.net'])
+    const down = fakeFetch(['api.frankfurter.dev', 'open.er-api.com', 'cdn.jsdelivr.net'])
     expect(await loadRates({ fetchFn: down, storage: memoryStorage(), now: NOW })).toEqual({
       snapshot: FALLBACK_RATES,
       status: 'fallback',

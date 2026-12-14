@@ -1,17 +1,25 @@
 import { Check } from 'lucide-react'
+import { useI18n } from '../i18n'
 
 interface Props {
   currentStep: number
   totalSteps: number
-  label?: string
 }
 
-const LABELS = ['Proyecto', 'Horas', 'Valor', 'Resultado']
-
 export function ProgressBar({ currentStep, totalSteps }: Props) {
+  const { t } = useI18n()
+  const labels = t.app.steps
+
   return (
-    <div className="mb-8 sm:mb-10">
-      <div className="flex items-center justify-center">
+    <div
+      className="mb-8 sm:mb-10"
+      role="progressbar"
+      aria-valuemin={1}
+      aria-valuemax={totalSteps}
+      aria-valuenow={currentStep + 1}
+      aria-valuetext={`${t.app.stepOf(currentStep + 1, totalSteps)}: ${labels[currentStep]}`}
+    >
+      <div className="flex items-center justify-center" aria-hidden>
         {Array.from({ length: totalSteps }).map((_, i) => {
           const isDone   = i < currentStep
           const isActive = i === currentStep
@@ -30,8 +38,8 @@ export function ProgressBar({ currentStep, totalSteps }: Props) {
                     fontWeight: 600,
                     transition: 'all 0.25s cubic-bezier(0.16,1,0.3,1)',
                     background: isDone ? '#fff' : isActive ? 'rgba(255,255,255,0.08)' : 'transparent',
-                    border: isDone ? '1px solid #fff' : isActive ? '1px solid rgba(255,255,255,0.5)' : '1px solid rgba(255,255,255,0.08)',
-                    color: isDone ? '#000' : isActive ? '#fff' : '#333',
+                    border: isDone ? '1px solid #fff' : isActive ? '1px solid rgba(255,255,255,0.5)' : '1px solid rgba(255,255,255,0.15)',
+                    color: isDone ? '#000' : isActive ? '#fff' : '#777',
                     boxShadow: isActive ? '0 0 0 3px rgba(255,255,255,0.06)' : 'none',
                   }}
                 >
@@ -43,12 +51,12 @@ export function ProgressBar({ currentStep, totalSteps }: Props) {
                     textTransform: 'uppercase',
                     letterSpacing: '0.1em',
                     fontWeight: 500,
-                    color: isActive ? '#fff' : isDone ? '#444' : '#2a2a2a',
+                    color: isActive ? '#fff' : isDone ? '#aaa' : '#777',
                     transition: 'color 0.25s ease',
                   }}
                   className="hidden sm:block"
                 >
-                  {LABELS[i]}
+                  {labels[i]}
                 </span>
               </div>
 
@@ -57,7 +65,7 @@ export function ProgressBar({ currentStep, totalSteps }: Props) {
                   className="w-10 sm:w-16 md:w-24 mx-2 mb-0 sm:mb-5"
                   style={{
                     height: 1,
-                    background: isDone ? 'rgba(255,255,255,0.4)' : 'rgba(255,255,255,0.06)',
+                    background: isDone ? 'rgba(255,255,255,0.4)' : 'rgba(255,255,255,0.1)',
                     transition: 'background 0.3s ease',
                   }}
                 />
@@ -67,9 +75,9 @@ export function ProgressBar({ currentStep, totalSteps }: Props) {
         })}
       </div>
 
-      <div className="sm:hidden text-center mt-3">
-        <span style={{ fontSize: 11, color: '#555', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
-          {LABELS[currentStep]}
+      <div className="sm:hidden text-center mt-3" aria-hidden>
+        <span style={{ fontSize: 11, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
+          {labels[currentStep]}
         </span>
       </div>
     </div>

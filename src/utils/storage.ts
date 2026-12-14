@@ -14,7 +14,7 @@ import { DEFAULT_PPP_CONFIG, pppConfigSchema } from '../ppp/priceLevels'
 import type { CalculatorState } from '../types'
 
 const STORAGE_KEY = 'feecraft_history'
-const MAX_HISTORY = 5
+export const MAX_HISTORY = 20
 
 /** Versión actual del formato de cada cotización guardada. */
 export const QUOTE_VERSION = 4
@@ -35,7 +35,10 @@ const baseStateShape = {
 
 const quoteMetaShape = {
   id: z.string(),
+  /** Fecha legible guardada por versiones anteriores (es-ES). */
   date: z.string(),
+  /** Fecha y hora ISO. Opcional: las cotizaciones antiguas no la tienen. */
+  createdAt: z.string().optional(),
   projectName: z.string(),
   suggestedPrice: z.number(),
 }
@@ -163,22 +166,94 @@ export function saveQuote(state: CalculatorState, suggestedPrice: number): Saved
   if (!state.projectType) return history
   if (isLatestQuote(history, state)) return history
 
+  const now = new Date()
   const newQuote: SavedQuote = {
     version: QUOTE_VERSION,
     id: newId(),
-    date: new Date().toLocaleDateString('es-ES'),
+    date: now.toLocaleDateString('es-ES'),
+    createdAt: now.toISOString(),
     projectName: state.projectType.name,
     suggestedPrice,
     state: { ...state, projectType: state.projectType },
   }
 
-  const updated = [newQuote, ...history].slice(0, MAX_HISTORY)
+  return writeHistory([newQuote, ...history])
+}
+
+/** Guarda el historial (como mucho MAX_HISTORY) y lo devuelve. */
+function writeHistory(history: SavedQuote[]): SavedQuote[] {
+  const updated = history.slice(0, MAX_HISTORY)
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
   } catch {
     // Modo privado o cuota llena: se mantiene en memoria para esta sesión.
   }
   return updated
+}
+
+export function removeQuote(id: string): SavedQuote[] {
+  return writeHistory(getHistory().filter((q) => q.id !== id))
+}
+
+const EXPORT_FORMAT = 'feecraft-history'
+
+/** JSON descargable con todo el historial. */
+export function exportHistoryJson(history: SavedQuote[], now = new Date()): string {
+  return JSON.stringify({ format: EXPORT_FORMAT, version: QUOTE_VERSION, exportedAt: now.toISOString(), quotes: history }, null, 2)
+}
+
+export interface ImportResult {
+  history: SavedQuote[]
+  added: number
+  /** Ya estaban en el historial (mismo id o mismo estado). */
+  skipped: number
+  /** Entradas que no se pudieron leer. */
+  invalid: number
+}
+
+/**
+ * Importa un historial exportado (o un array de cotizaciones de cualquier
+ * versión, que se migran). Se ordena por fecha; si se pasa de MAX_HISTORY
+ * se descartan las más antiguas. Lanza error si el archivo no es un historial.
+ */
+export function importHistoryJson(json: string): ImportResult {
+  const data: unknown = JSON.parse(json)
+  const entries =
+    Array.isArray(data) ? data
+    : data && typeof data === 'object' && (data as { format?: unknown }).format === EXPORT_FORMAT &&
+      Array.isArray((data as { quotes?: unknown }).quotes) ? (data as { quotes: unknown[] }).quotes
+    : null
+  if (!entries) throw new Error('No es un historial de ValuePricer')
+
+  const current = getHistory()
+  const ids = new Set(current.map((q) => q.id))
+  const states = new Set(current.map((q) => canonicalJson(q.state)))
+  const added: SavedQuote[] = []
+  let skipped = 0
+  let invalid = 0
+
+  for (const entry of entries) {
+    const quote = parseSavedQuote(entry)
+    if (!quote) {
+      invalid++
+      continue
+    }
+    const state = canonicalJson(quote.state)
+    if (ids.has(quote.id) || states.has(state)) {
+      skipped++
+      continue
+    }
+    ids.add(quote.id)
+    states.add(state)
+    added.push(quote)
+  }
+
+  if (added.length === 0 && entries.length > 0 && invalid === entries.length) {
+    throw new Error('Ninguna cotización válida')
+  }
+  // Más recientes primero; las que no tienen fecha ISO (anteriores a v4) al final.
+  const merged = [...current, ...added].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
+  return { history: added.length ? writeHistory(merged) : current, added: added.length, skipped, invalid }
 }
 
 /**

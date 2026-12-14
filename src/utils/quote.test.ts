@@ -4,6 +4,7 @@ import type { CalculatorState } from '../types'
 import { BASE_EXCHANGE_RATE } from '../currency/money'
 import { DEFAULT_TAX_CONFIG } from '../data/taxPresets'
 import { DEFAULT_PPP_CONFIG } from '../ppp/priceLevels'
+import { en } from '../i18n'
 import {
   buildBreakdown,
   buildProposalText,
@@ -14,6 +15,7 @@ import {
   negotiationStats,
   packagesFromState,
   priceFromState,
+  projectTypeName,
   taxesFromState,
   valuePricingNote,
 } from './quote'
@@ -201,7 +203,7 @@ describe('cotización en otra moneda', () => {
     for (const clientValue of [null, 50000, 200000]) {
       const s = { ...penState, clientValue }
       const r = priceFromState(s)!
-      const sum = buildBreakdown(r, money).reduce((acc, l) => acc + l.amountValue, 0)
+      const sum = buildBreakdown(r, { money }).reduce((acc, l) => acc + l.amountValue, 0)
       expect(sum).toBe(money.toLocal(r.suggestedPrice))
     }
   })
@@ -210,7 +212,7 @@ describe('cotización en otra moneda', () => {
     // S/ 200,000 ≈ $57,707 → 15% ≈ $8,656
     const r = priceFromState({ ...penState, clientValue: 200000 })!
     expect(r.valuePrice).toBe(Math.round((200000 / 3.465758) * 0.15))
-    expect(plain(buildBreakdown(r, money)[2].label)).toBe('Precio por valor (15% de S/ 200,000/año)')
+    expect(plain(buildBreakdown(r, { money })[2].label)).toBe('Precio por valor (15% de S/ 200,000/año)')
   })
 
   it('describe el tipo de cambio usado, con su fecha', () => {
@@ -262,7 +264,7 @@ describe('ajuste por país', () => {
   })
 
   it('aparece en el desglose con el país y el factor', () => {
-    expect(buildBreakdown(result, undefined, 'PE').map(({ label, amount }) => [label, amount])).toEqual([
+    expect(buildBreakdown(result, { country: 'PE' }).map(({ label, amount }) => [label, amount])).toEqual([
       ['48.0h × $35/h', '$1,680'],
       ['Multiplicador de valor (×1.79)', '+$1,327'],
       ['Ajuste por país (Perú) ×0.72', '-$842'],
@@ -270,7 +272,7 @@ describe('ajuste por país', () => {
   })
 
   it('explica el nivel de precios usado', () => {
-    expect(explainFactors(result, undefined, 'PE').at(-1)).toEqual({
+    expect(explainFactors(result, { country: 'PE' }).at(-1)).toEqual({
       label: 'Ajuste por país (Perú) ×0.72 · precios al 52% de EE. UU.',
       percent: '-28%',
       amount: '-$842',
@@ -282,12 +284,50 @@ describe('ajuste por país', () => {
     const pen = { ...peru, exchangeRate: { currency: 'PEN' as const, rate: 3.465758, date: '2026-12-09' } }
     const r = priceFromState(pen)!
     const m = moneyFromState(pen)
-    expect(buildBreakdown(r, m, 'PE').reduce((acc, l) => acc + l.amountValue, 0)).toBe(m.toLocal(r.suggestedPrice))
+    expect(buildBreakdown(r, { money: m, country: 'PE' }).reduce((acc, l) => acc + l.amountValue, 0)).toBe(m.toLocal(r.suggestedPrice))
   })
 
   it('el texto copiable incluye la línea del ajuste', () => {
     expect(buildProposalText('Landing Page', 20, result, packagesFromState(peru, result), { country: 'PE' })).toContain(
       '  • Ajuste por país (Perú) ×0.72: -$842',
     )
+  })
+})
+
+describe('en inglés', () => {
+  const peru = { ...state, ppp: { enabled: true, country: 'PE', priceLevel: 0.515, year: 2025 } }
+  const result = priceFromState(peru)!
+  const ctx = { t: en, country: 'PE' }
+
+  it('traduce el desglose y los factores', () => {
+    expect(buildBreakdown(result, ctx).map((l) => l.label)).toEqual([
+      '48.0h × $35/h',
+      'Value multiplier (×1.79)',
+      'Country adjustment (Peru) ×0.72',
+    ])
+    expect(explainFactors(result, ctx)[1].label).toBe('Business impact · Balanced')
+  })
+
+  it('traduce advertencias, tipo de cambio y nombres de proyecto', () => {
+    expect(describeWarning({ kind: 'rangeBelowFloor', floor: 1680, minPrice: 1657 }, { t: en })).toBe(
+      "The low end of the range ($1,657) is below your profitability floor. Don't negotiate below $1,680.",
+    )
+    const pen = moneyFromState({ ...state, exchangeRate: { currency: 'PEN', rate: 3.465758, date: '2026-12-09' } })
+    expect(describeExchangeRate(pen, en)).toBe('1 USD = 3.4658 PEN (exchange rate from 12/09/2026)')
+    expect(projectTypeName(PROJECT_TYPES[4], en)).toBe('Consulting')
+  })
+
+  it('el texto copiable sale completo en inglés', () => {
+    const taxed = { ...peru, tax: { enabled: true, country: 'PE', vatRate: 18, withholdingRate: 8 } }
+    const text = buildProposalText('Landing Page', 20, result, packagesFromState(peru, result), {
+      ...ctx,
+      taxes: taxesFromState(taxed, result, { t: en }),
+    })
+    expect(text).toContain('Quote — Landing Page')
+    expect(text).toContain('Suggested price: $2,165')
+    expect(text).toContain('Basic — $1,624')
+    expect(text).toContain('  • 4th-category withholding (8%): -$173')
+    expect(text).toContain('Generated with ValuePricer · FeeCraft')
+    expect(text).not.toMatch(/Cotización|Desglose|Retención/)
   })
 })

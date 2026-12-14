@@ -5,7 +5,17 @@ import type { CalculatorState } from '../types'
 import { BASE_EXCHANGE_RATE } from '../currency/money'
 import { DEFAULT_TAX_CONFIG } from '../data/taxPresets'
 import { DEFAULT_PPP_CONFIG } from '../ppp/priceLevels'
-import { clearHistory, getHistory, isLatestQuote, QUOTE_VERSION, saveQuote } from './storage'
+import {
+  clearHistory,
+  exportHistoryJson,
+  getHistory,
+  importHistoryJson,
+  isLatestQuote,
+  MAX_HISTORY,
+  QUOTE_VERSION,
+  removeQuote,
+  saveQuote,
+} from './storage'
 
 const KEY = 'feecraft_history'
 
@@ -80,9 +90,26 @@ describe('historial', () => {
     expect(isLatestQuote([], state())).toBe(false)
   })
 
-  it('conserva solo las 5 más recientes', () => {
-    for (let h = 1; h <= 7; h++) saveQuote(state(h), h)
-    expect(getHistory().map((q) => q.state.estimatedHours)).toEqual([7, 6, 5, 4, 3])
+  it('conserva solo las 20 más recientes', () => {
+    expect(MAX_HISTORY).toBe(20)
+    for (let h = 1; h <= 23; h++) saveQuote(state(h), h)
+    const hours = getHistory().map((q) => q.state.estimatedHours)
+    expect(hours).toHaveLength(20)
+    expect(hours[0]).toBe(23)
+    expect(hours.at(-1)).toBe(4)
+  })
+
+  it('guarda la fecha ISO de creación', () => {
+    saveQuote(state(), 3007)
+    expect(new Date(getHistory()[0].createdAt!).getTime()).not.toBeNaN()
+  })
+
+  it('elimina una cotización por id', () => {
+    saveQuote(state(1), 1)
+    saveQuote(state(2), 2)
+    const [latest, older] = getHistory()
+    expect(removeQuote(latest.id).map((q) => q.id)).toEqual([older.id])
+    expect(getHistory().map((q) => q.id)).toEqual([older.id])
   })
 
   it('genera ids únicos', () => {
@@ -226,5 +253,61 @@ describe('historial', () => {
     saveQuote(state(), 3007)
     clearHistory()
     expect(getHistory()).toEqual([])
+  })
+
+  describe('exportar e importar JSON', () => {
+    it('exporta con formato, versión y fecha', () => {
+      saveQuote(state(), 3007)
+      const data = JSON.parse(exportHistoryJson(getHistory(), new Date('2026-12-14T12:00:00Z')))
+      expect(data).toMatchObject({ format: 'feecraft-history', version: QUOTE_VERSION, exportedAt: '2026-12-14T12:00:00.000Z' })
+      expect(data.quotes).toEqual(getHistory())
+    })
+
+    it('importar lo exportado en otro navegador agrega las cotizaciones', () => {
+      saveQuote(state(1), 1)
+      saveQuote(state(2), 2)
+      const json = exportHistoryJson(getHistory())
+      clearHistory()
+      saveQuote(state(3), 3)
+      const result = importHistoryJson(json)
+      expect(result).toMatchObject({ added: 2, skipped: 0, invalid: 0 })
+      expect(result.history.map((q) => q.state.estimatedHours).sort()).toEqual([1, 2, 3])
+      expect(getHistory()).toEqual(result.history)
+    })
+
+    it('no duplica cotizaciones que ya están (mismo id o mismo estado)', () => {
+      saveQuote(state(1), 1)
+      const json = exportHistoryJson(getHistory())
+      expect(importHistoryJson(json)).toMatchObject({ added: 0, skipped: 1 })
+      const sameStateOtherId = JSON.stringify([{ ...getHistory()[0], id: 'otro' }])
+      expect(importHistoryJson(sameStateOtherId)).toMatchObject({ added: 0, skipped: 1 })
+      expect(getHistory()).toHaveLength(1)
+    })
+
+    it('migra cotizaciones antiguas y cuenta las inválidas', () => {
+      const result = importHistoryJson(JSON.stringify([{ ...meta, state: v1State() }, { basura: true }]))
+      expect(result).toMatchObject({ added: 1, invalid: 1 })
+      expect(result.history[0].version).toBe(QUOTE_VERSION)
+    })
+
+    it('ordena por fecha y respeta el máximo de 20', () => {
+      const quotes = Array.from({ length: 25 }, (_, i) => ({
+        ...meta,
+        version: QUOTE_VERSION,
+        id: `q${i}`,
+        createdAt: new Date(Date.UTC(2026, 0, i + 1)).toISOString(),
+        state: state(i + 1),
+      }))
+      const { history } = importHistoryJson(JSON.stringify(quotes))
+      expect(history).toHaveLength(20)
+      expect(history[0].id).toBe('q24')
+      expect(history.at(-1)!.id).toBe('q5')
+    })
+
+    it('rechaza archivos que no son un historial', () => {
+      expect(() => importHistoryJson('{no es json')).toThrow()
+      expect(() => importHistoryJson('{"format":"otro","quotes":[]}')).toThrow()
+      expect(() => importHistoryJson('[{"x":1}]')).toThrow()
+    })
   })
 })

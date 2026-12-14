@@ -1,9 +1,9 @@
 import { jsPDF } from 'jspdf'
 import type { CalculatorState, PackageQuote, PriceResult } from '../types'
-import { PACKAGE_LABEL } from '../data/packages'
+import { LEVER_ORDER } from '../data/levers'
+import { es, type Messages } from '../i18n'
 import { formatHours } from './format'
-import { buildBreakdown, describeExchangeRate, pppCountry, taxLines, type TaxLines } from './quote'
-import { USD_MONEY, type Money } from '../currency/money'
+import { buildBreakdown, describeExchangeRate, quoteContext, taxLines, type TaxLines } from './quote'
 
 const PAGE_TOP = 25
 const CONTENT_BOTTOM = 268
@@ -18,19 +18,27 @@ const SUB:    Rgb = [80, 80, 80]
 const FAINT:  Rgb = [160, 160, 160]
 const RULE_C: Rgb = [230, 230, 230]
 
-export function exportToPdf(
-  projectName: string,
-  state: CalculatorState,
-  result: PriceResult,
-  packages: PackageQuote[],
-  money: Money = USD_MONEY,
-  taxes: TaxLines | null = null,
-) {
+export interface PdfInput {
+  projectName: string
+  state: CalculatorState
+  result: PriceResult
+  packages: PackageQuote[]
+  taxes?: TaxLines | null
+  t?: Messages
+  /** Fecha impresa en el encabezado (por defecto, hoy). */
+  date?: Date
+}
+
+/** Arma el PDF de la cotización (A4). Lo usan la descarga y la vista previa. */
+export function buildPdf({ projectName, state, result, packages, taxes = null, t = es, date = new Date() }: PdfInput): jsPDF {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+  const ctx = quoteContext(state, t)
+  const { money } = ctx
   const { estimatedHours, riskBuffer, valueLevers } = state
   const { suggestedPrice, minPrice, maxPrice, basePrice, valueMultiplier, totalHours, baseHourlyRate } = result
-  const breakdown = buildBreakdown(result, money, pppCountry(state))
-  const date = new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })
+  const breakdown = buildBreakdown(result, ctx)
+  const dateText = date.toLocaleDateString(t.locale, { day: 'numeric', month: 'long', year: 'numeric' })
+  doc.setProperties({ title: t.quote.proposal.title(projectName), creator: 'ValuePricer · FeeCraft' })
 
   let y = 0
 
@@ -84,13 +92,13 @@ export function exportToPdf(
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(8)
   doc.setTextColor(...SUB)
-  doc.text(date, RIGHT, 20, { align: 'right' })
+  doc.text(dateText, RIGHT, 20, { align: 'right' })
 
   hr(26)
 
   doc.setFontSize(8)
   doc.setTextColor(...FAINT)
-  doc.text('COTIZACIÓN', LEFT, 35)
+  doc.text(t.pdf.quote, LEFT, 35)
   doc.text(projectName.toUpperCase(), RIGHT, 35, { align: 'right' })
 
   doc.setFont('helvetica', 'bold')
@@ -101,11 +109,11 @@ export function exportToPdf(
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(8.5)
   doc.setTextColor(...SUB)
-  doc.text(`Rango  ${money.format(minPrice)} — ${money.format(maxPrice)}`, LEFT, 60)
-  doc.text(`Multiplicador  ×${valueMultiplier}`, RIGHT, 60, { align: 'right' })
+  doc.text(`${t.pdf.range}  ${money.format(minPrice)} — ${money.format(maxPrice)}`, LEFT, 60)
+  doc.text(`${t.pdf.multiplier}  ×${valueMultiplier}`, RIGHT, 60, { align: 'right' })
 
   y = 68
-  const fx = describeExchangeRate(money)
+  const fx = describeExchangeRate(money, t)
   if (fx) {
     doc.setFontSize(7.5)
     doc.setTextColor(...FAINT)
@@ -130,7 +138,7 @@ export function exportToPdf(
   const tallest = Math.max(...columns.map((c) => c.lines.length))
   const boxHeight = PAD + 22 + tallest * LINE + PAD
 
-  sectionTitle('OPCIONES', boxHeight)
+  sectionTitle(t.pdf.options, boxHeight)
   const boxTop = y - 3
 
   columns.forEach(({ pkg, lines }, i) => {
@@ -145,7 +153,7 @@ export function exportToPdf(
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(7.5)
     doc.setTextColor(...(highlighted ? INK : FAINT))
-    doc.text(PACKAGE_LABEL[pkg.tier].toUpperCase(), x + PAD, cy)
+    doc.text(t.packages.labels[pkg.tier].toUpperCase(), x + PAD, cy)
 
     cy += 9
     doc.setFontSize(16)
@@ -166,39 +174,34 @@ export function exportToPdf(
 
   // ── Desglose ────────────────────────────────────────────────
   const BREAKDOWN_STEP = 8
-  sectionTitle('DESGLOSE', breakdown.length * BREAKDOWN_STEP + 14)
+  sectionTitle(t.pdf.breakdown, breakdown.length * BREAKDOWN_STEP + 14)
   breakdown.forEach((item) => (y = row(item.label, item.amount, BREAKDOWN_STEP)))
   hr(y - 2)
   y += 5
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(10)
   doc.setTextColor(...INK)
-  doc.text(taxes ? 'Subtotal' : 'Total', LEFT, y)
+  doc.text(taxes ? t.taxes.subtotal : t.taxes.total, LEFT, y)
   doc.text(money.format(suggestedPrice), RIGHT, y, { align: 'right' })
   y += 9
 
   // ── Impuestos ───────────────────────────────────────────────
   if (taxes) {
-    const lines = taxLines(taxes, money)
-    sectionTitle('IMPUESTOS', lines.length * BREAKDOWN_STEP)
+    const lines = taxLines(taxes, ctx)
+    sectionTitle(t.pdf.taxes, lines.length * BREAKDOWN_STEP)
     lines.forEach(([text, value]) => (y = row(text, value, BREAKDOWN_STEP)))
     y += 2
   }
 
   // ── Horas | Factores de valor (dos columnas) ────────────────
   const hoursRows: [string, string][] = [
-    ['Horas estimadas',     `${estimatedHours}h`],
-    ['Buffer de riesgo',    `+${riskBuffer}%`],
-    ['Total con buffer',    formatHours(totalHours)],
-    ['Tarifa base',         money.formatRate(baseHourlyRate)],
-    ['Coste base (tiempo)', money.format(basePrice)],
+    [t.pdf.estimatedHours,  `${estimatedHours}h`],
+    [t.pdf.riskBuffer,      `+${riskBuffer}%`],
+    [t.pdf.totalWithBuffer, formatHours(totalHours)],
+    [t.pdf.baseRate,        money.formatRate(baseHourlyRate)],
+    [t.pdf.baseCost,        money.format(basePrice)],
   ]
-  const levers = [
-    { label: 'Impacto al negocio', v: valueLevers.businessImpact },
-    { label: 'Valor estratégico',  v: valueLevers.strategicValue },
-    { label: 'Urgencia',           v: valueLevers.urgency },
-    { label: 'Exclusividad',       v: valueLevers.exclusivity },
-  ]
+  const levers = LEVER_ORDER.map((key) => ({ label: t.levers.items[key].label, v: valueLevers[key] }))
   const DETAIL_STEP = 7.5
   const COL2 = 112
   const BAR_X = 148
@@ -206,8 +209,8 @@ export function exportToPdf(
 
   ensureSpace(TITLE_HEIGHT + Math.max(hoursRows.length, levers.length) * DETAIL_STEP)
   hr(y)
-  label('HORAS', LEFT, y + 9)
-  label('FACTORES DE VALOR', COL2, y + 9)
+  label(t.pdf.hours, LEFT, y + 9)
+  label(t.pdf.valueFactors, COL2, y + 9)
   y += TITLE_HEIGHT
 
   let leftY = y
@@ -242,23 +245,33 @@ export function exportToPdf(
     doc.setTextColor(...FAINT)
     doc.text('ValuePricer · FeeCraft', LEFT, 284)
     doc.text(
-      pages > 1 ? `Precio basado en valor, no en horas · ${page}/${pages}` : 'Precio basado en valor, no en horas',
+      pages > 1 ? `${t.app.tagline} · ${page}/${pages}` : t.app.tagline,
       RIGHT,
       284,
       { align: 'right' },
     )
   }
 
-  doc.save(pdfFileName(projectName))
+  return doc
+}
+
+/** Descarga el PDF de la cotización. */
+export function exportToPdf(input: PdfInput) {
+  buildPdf(input).save(pdfFileName(input.projectName, input.t))
+}
+
+/** URL temporal (blob:) del PDF, para la vista previa. Hay que liberarla con URL.revokeObjectURL. */
+export function pdfPreviewUrl(input: PdfInput): string {
+  return URL.createObjectURL(buildPdf(input).output('blob'))
 }
 
 /** "SaaS / Web App" → "cotizacion-saas-web-app.pdf" (sin barras ni tildes). */
-export function pdfFileName(projectName: string): string {
+export function pdfFileName(projectName: string, t: Messages = es): string {
   const slug = projectName
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-  return `cotizacion${slug ? `-${slug}` : ''}.pdf`
+  return `${t.pdf.fileName}${slug ? `-${slug}` : ''}.pdf`
 }
