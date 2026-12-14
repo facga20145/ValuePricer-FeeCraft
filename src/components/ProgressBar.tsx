@@ -14,6 +14,7 @@ export function ProgressBar({ currentStep, totalSteps }: Props) {
     <div
       className="mb-8 sm:mb-10"
       role="progressbar"
+      aria-label={t.app.progress}
       aria-valuemin={1}
       aria-valuemax={totalSteps}
       aria-valuenow={currentStep + 1}
@@ -39,7 +40,7 @@ export function ProgressBar({ currentStep, totalSteps }: Props) {
                     transition: 'all 0.25s cubic-bezier(0.16,1,0.3,1)',
                     background: isDone ? '#fff' : isActive ? 'rgba(255,255,255,0.08)' : 'transparent',
                     border: isDone ? '1px solid #fff' : isActive ? '1px solid rgba(255,255,255,0.5)' : '1px solid rgba(255,255,255,0.15)',
-                    color: isDone ? '#000' : isActive ? '#fff' : '#777',
+                    color: isDone ? '#000' : isActive ? '#fff' : '#8f8f8f',
                     boxShadow: isActive ? '0 0 0 3px rgba(255,255,255,0.06)' : 'none',
                   }}
                 >
@@ -51,7 +52,7 @@ export function ProgressBar({ currentStep, totalSteps }: Props) {
                     textTransform: 'uppercase',
                     letterSpacing: '0.1em',
                     fontWeight: 500,
-                    color: isActive ? '#fff' : isDone ? '#aaa' : '#777',
+                    color: isActive ? '#fff' : isDone ? '#aaa' : '#8f8f8f',
                     transition: 'color 0.25s ease',
                   }}
                   className="hidden sm:block"

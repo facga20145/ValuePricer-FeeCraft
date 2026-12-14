@@ -14,6 +14,7 @@ export const en: Messages = {
     newQuote: 'New quote',
     language: 'Language',
     skipToContent: 'Skip to content',
+    progress: 'Quote progress',
   },
 
   projectTypes: {

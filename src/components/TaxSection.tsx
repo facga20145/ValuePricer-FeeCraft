@@ -25,9 +25,9 @@ export function TaxSection({ tax, taxes, onChange }: Props) {
   }
 
   return (
-    <div className="mb-8 pt-8" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+    <section aria-labelledby={`${toggleId}-title`} className="mb-8 pt-8" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
       <div className="flex justify-between items-center mb-5">
-        <h3 className="text-[10px] text-[#999] uppercase tracking-widest font-medium">{t.taxes.title}</h3>
+        <h3 id={`${toggleId}-title`} className="text-[10px] text-[#999] uppercase tracking-widest font-medium">{t.taxes.title}</h3>
         <label htmlFor={toggleId} className="flex items-center gap-2 text-xs text-[#bbb] cursor-pointer">
           <input
             id={toggleId}
@@ -84,9 +84,7 @@ export function TaxSection({ tax, taxes, onChange }: Props) {
                   value={`-${money.formatLocal(taxes.withholding)}`}
                 />
               )}
-              <div className="pt-2.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
-                <Row label={t.taxes.net} value={money.formatLocal(taxes.freelancerNet)} strong highlight />
-              </div>
+              <Row label={t.taxes.net} value={money.formatLocal(taxes.freelancerNet)} strong highlight />
             </dl>
             {taxes.vat > 0 && (
               <p className="text-[11px] text-[#999] font-light leading-relaxed">
@@ -96,13 +94,17 @@ export function TaxSection({ tax, taxes, onChange }: Props) {
           </div>
         </div>
       )}
-    </div>
+    </section>
   )
 }
 
 function Row({ label, value, strong, highlight }: { label: string; value: string; strong?: boolean; highlight?: boolean }) {
   return (
-    <div className="flex justify-between items-baseline gap-4">
+    // Dentro de <dl> cada fila debe ser un div con dt/dd directos: el separador va en la propia fila.
+    <div
+      className={`flex justify-between items-baseline gap-4 ${highlight ? 'pt-2.5' : ''}`}
+      style={highlight ? { borderTop: '1px solid rgba(255,255,255,0.06)' } : undefined}
+    >
       <dt className={strong ? 'text-[#ccc] font-medium' : 'text-[#999] font-light'}>{label}</dt>
       <dd className={`tabular-nums ${highlight ? 'text-white text-base font-bold' : strong ? 'text-white font-semibold' : 'text-[#bbb]'}`}>
         {value}

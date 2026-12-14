@@ -74,7 +74,14 @@ export function HoursEstimator({ hours, riskBuffer, onHoursChange, onBufferChang
               placeholder="—"
               value={draft ?? (hours > 0 ? String(hours) : '')}
               onFocus={(e) => { setDraft(hours > 0 ? String(hours) : ''); e.currentTarget.select() }}
-              onChange={(e) => setDraft(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              onChange={(e) => {
+                // Se aplica al escribir (para habilitar "Siguiente" de inmediato);
+                // el borrador conserva lo tecleado hasta salir del campo.
+                const digits = e.target.value.replace(/\D/g, '').slice(0, 4)
+                setDraft(digits)
+                const parsed = parseInt(digits, 10)
+                if (parsed > 0) onHoursChange(clamp(parsed))
+              }}
               onBlur={commitDraft}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') e.currentTarget.blur()

@@ -17,6 +17,7 @@ export const es = {
     newQuote: 'Nueva cotización',
     language: 'Idioma',
     skipToContent: 'Ir al contenido',
+    progress: 'Progreso de la cotización',
   },
 
   projectTypes: {

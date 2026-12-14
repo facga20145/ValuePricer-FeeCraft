@@ -251,19 +251,18 @@ export default function App() {
       <main id="main" className="flex-1 px-3 sm:px-6 py-6 sm:py-12">
         <div className="max-w-4xl mx-auto">
 
-          {history.length > 0 && (
-            <div className="flex justify-end mb-4">
-              <button
-                type="button"
-                onClick={() => setShowHistory((v) => !v)}
-                aria-expanded={showHistory}
-                aria-controls="history-panel"
-                className="text-xs text-[#aaa] hover:text-white transition-colors"
-              >
-                {showHistory ? t.history.close : t.history.open(history.length)}
-              </button>
-            </div>
-          )}
+          {/* Siempre visible: con el historial vacío sirve para importar un JSON. */}
+          <div className="flex justify-end mb-4">
+            <button
+              type="button"
+              onClick={() => setShowHistory((v) => !v)}
+              aria-expanded={showHistory}
+              aria-controls="history-panel"
+              className="text-xs text-[#aaa] hover:text-white transition-colors"
+            >
+              {showHistory ? t.history.close : t.history.open(history.length)}
+            </button>
+          </div>
 
           {showHistory && (
             <div id="history-panel">
